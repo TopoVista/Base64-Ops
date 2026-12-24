@@ -42,6 +42,7 @@ from app.services.ci_run_resolution_service import CIRunResolutionService
 from app.services.counterfactual_verification_service import CounterfactualVerificationService
 from app.services.delivery_service import DeliveryService, content_hash
 from app.services.evidence_service import EvidenceService
+from app.services.exact_source import UnsupportedSource, line_convention, require_patchable
 from app.services.github_service import resolve_authorized_repository
 from app.services.patch_delivery_mode import require_patch_delivery
 from app.services.patch_engine import PatchEngine, PatchSafetyError
@@ -757,7 +758,8 @@ async def read_session_code_file(user_id: str, slug_id: str, path: str) -> dict:
         # Never let a redacted browser representation become a replacement for
         # the real source file. It remains readable, but is proposal-locked.
         "containsRedactions": contains_redactions,
-        "editable": not truncated and not contains_redactions,
+        "editable": not truncated and not contains_redactions and line_convention(content) != "mixed",
+        "lineEndings": line_convention(content),
     }
 
 
@@ -786,6 +788,10 @@ async def propose_code_edit(user_id: str, slug_id: str, payload: CodeEditProposa
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Files containing redacted values cannot be edited from the browser.",
         )
+    try:
+        require_patchable(current_content, payload.proposedContent)
+    except UnsupportedSource as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from None
     if content_hash(current_content) != payload.expectedOriginalHash:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

@@ -12,6 +12,7 @@ from urllib.parse import quote, urlparse, urlunparse
 from fastapi import HTTPException, status
 
 from app.core.config import get_settings
+from app.services.exact_source import UnsupportedSource, decode_source, read_exact_source
 from app.services.github_service import get_github_access_token, github_api, normalize_github_repository_url
 
 SAFE_READ_COMMANDS = {
@@ -202,14 +203,25 @@ class WorkspaceService:
         target = self._safe_path(repo_path, relative_path)
         if not target.exists() or not target.is_file():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
-        return target.read_text(encoding="utf-8", errors="replace")
+        try:
+            return read_exact_source(target)
+        except UnsupportedSource as exc:
+            raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(exc)) from None
 
     def read_file_at_ref(self, repo_path: Path, relative_path: str, ref: str) -> str | None:
         """Read a tracked file at a Git ref without checking out or mutating the workspace."""
         self._safe_path(repo_path, relative_path)
         normalized_path = relative_path.replace("\\", "/")
-        result = self._run(["git", "show", f"{ref}:{normalized_path}"], cwd=repo_path)
-        return result["output"] if result["success"] else None
+        if not re.fullmatch(r"[0-9a-fA-F]{40,64}", ref):
+            return None
+        try:
+            result = subprocess.run(
+                ["git", "cat-file", "blob", f"{ref}:{normalized_path}"], cwd=repo_path,
+                capture_output=True, check=False, timeout=30,
+            )
+            return decode_source(result.stdout) if result.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired, UnsupportedSource):
+            return None
 
     def tracked_file_at_ref(self, repo_path: Path, relative_path: str, ref: str) -> bool | None:
         """Check exact tracked regular-file existence; absent and unknown differ."""
@@ -232,7 +244,7 @@ class WorkspaceService:
     def write_file(self, repo_path: Path, relative_path: str, content: str) -> dict[str, Any]:
         target = self._safe_path(repo_path, relative_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        target.write_bytes(content.encode("utf-8", errors="strict"))
         return {"path": relative_path, "bytes": len(content.encode("utf-8"))}
 
     def grep(self, repo_path: Path, query: str) -> dict[str, Any]:

@@ -1,4 +1,3 @@
-import difflib
 import re
 import shutil
 import tempfile
@@ -9,6 +8,7 @@ from app.core.config import get_settings
 from app.schemas.delivery import DeliveryPlan, ProposedFileChange
 from app.schemas.patch import ChangeSurface, FileEditIntent, PatchProposal, RepositoryCapability
 from app.services.delivery_service import DeliveryService, content_hash
+from app.services.exact_source import UnsupportedSource, exact_unified_diff, read_exact_source, require_patchable
 from app.services.redaction_service import RedactionService
 from app.utils.datetime import utc_now
 from app.utils.ids import new_id
@@ -120,6 +120,48 @@ class PatchEngine:
         evidence_by_id = {str(item.get("id")): item for item in evidence}
         candidate_paths = self.candidate_files(evidence, repo_map)
         changes: list[ProposedFileChange] = []
+
+        # Admit every operation against exact current source before allocating
+        # the candidate tree. Empty or unchanged text has no reviewable hunk.
+        admitted: list[tuple[FileEditIntent, str]] = []
+        seen_targets: set[Path] = set()
+        for intent in proposal.edits:
+            self._validate_intent(intent, evidence_by_id, candidate_paths, repo_path)
+            target = self.paths.validate(repo_path, intent.path, allow_create=intent.operation == "create")
+            if target in seen_targets:
+                raise PatchSafetyError("Multiple edits target the same repository file")
+            seen_targets.add(target)
+            if intent.operation == "create":
+                if target.exists() or (repo_path / intent.path.replace("\\", "/")).is_symlink():
+                    raise PatchSafetyError("Creation target already exists")
+                if intent.expected_original_hash is not None:
+                    raise PatchSafetyError("Creation requires an absent source, not an original hash")
+                original = ""
+            else:
+                original = self._read_text(target)
+                if intent.operation == "delete" and not intent.expected_original_hash:
+                    raise PatchSafetyError("Deletion requires the exact expected original source hash")
+                if intent.expected_original_hash and intent.expected_original_hash != content_hash(original):
+                    raise PatchSafetyError(
+                        "The source file changed after the remediation was generated. "
+                        "Proposal must be regenerated against the current repository state."
+                    )
+            if intent.operation == "delete":
+                self._require_patchable(original)
+                if not original:
+                    raise PatchSafetyError("Empty-file deletion has no reviewed text diff; use manual review")
+            else:
+                content = intent.proposed_content
+                if content is None:
+                    raise PatchSafetyError("A text replacement is required for every executable edit")
+                self._require_patchable(original, content)
+                if content == original:
+                    raise PatchSafetyError("No reviewable text diff: empty creation or unchanged modification")
+                if len(content.encode("utf-8")) > self.settings.max_patch_content_bytes:
+                    raise PatchSafetyError("Generated replacement content exceeds safe size limit")
+                self._reject_suspicious(content)
+            admitted.append((intent, original))
+
         candidate_root = Path(tempfile.mkdtemp(prefix="base64-candidate-"))
 
         try:
@@ -131,19 +173,13 @@ class PatchEngine:
             )
             candidate_repo = candidate_root / "repo"
 
-            for intent in proposal.edits:
-                self._validate_intent(intent, evidence_by_id, candidate_paths, repo_path)
-                original_path = self.paths.validate(repo_path, intent.path, allow_create=intent.operation == "create")
+            for intent, original in admitted:
                 candidate_path = self.paths.validate(candidate_repo, intent.path, allow_create=True)
 
                 if intent.operation == "delete":
-                    original = self._read_text(original_path)
                     original_digest = content_hash(original)
-                    del_lines = original.replace(chr(10), chr(10) + "-")
-                    diff_str = (
-                        f"--- a/{intent.path}\n+++ /dev/null\n"
-                        f"@@ -1,{original.count(chr(10)) + 1} +0,0 @@\n-{del_lines}\n"
-                    )
+                    self._require_patchable(original)
+                    diff_str = exact_unified_diff(original, "", old_path=f"a/{intent.path}", new_path="/dev/null")
                     changes.append(
                         ProposedFileChange(
                             path=intent.path,
@@ -156,40 +192,19 @@ class PatchEngine:
                     )
                     continue
 
-                original = "" if intent.operation == "create" else self._read_text(original_path)
                 content = intent.proposed_content
                 if content is None:
                     raise PatchSafetyError("A text replacement is required for every executable edit")
 
-                if len(content.encode("utf-8")) > self.settings.max_patch_content_bytes:
-                    raise PatchSafetyError("Generated replacement content exceeds safe size limit")
-
                 original_digest = content_hash(original) if intent.operation == "modify" else None
-                if intent.operation == "modify" and intent.expected_original_hash:
-                    if intent.expected_original_hash != original_digest:
-                        raise PatchSafetyError(
-                            "The source file changed after the remediation was generated. "
-                            "Proposal must be regenerated against the current repository state."
-                        )
 
-                self._reject_suspicious(content)
-
-                # Maintain original line endings if present
-                content = self._preserve_line_endings(original, content)
-
+                # Exact reviewed bytes; do not normalize or auto-convert LF/CRLF.
                 candidate_path.parent.mkdir(parents=True, exist_ok=True)
-                candidate_path.write_text(content, encoding="utf-8", newline="")
+                candidate_path.write_bytes(content.encode("utf-8", errors="strict"))
 
-                orig_lines = original.splitlines(keepends=True)
-                new_lines = content.splitlines(keepends=True)
-                diff = "".join(
-                    difflib.unified_diff(
-                        orig_lines,
-                        new_lines,
-                        fromfile=f"a/{intent.path}",
-                        tofile=f"b/{intent.path}",
-                    )
-                )
+                diff = exact_unified_diff(original, content,
+                                          old_path="/dev/null" if intent.operation == "create" else f"a/{intent.path}",
+                                          new_path=f"b/{intent.path}")
 
                 changes.append(
                     ProposedFileChange(
@@ -295,14 +310,16 @@ class PatchEngine:
         if any(item not in evidence_by_id for item in intent.evidence_ids):
             raise PatchSafetyError("Edit references evidence outside this investigation")
 
-        if intent.operation == "modify" and intent.path not in candidates:
+        if intent.operation in {"modify", "delete"} and intent.path not in candidates:
             raise PatchSafetyError(
                 f"Edit path '{intent.path}' is outside the investigation candidate set. "
-                "Only evidenced or mapped files can be modified."
+                "Only evidenced or mapped files can be modified or deleted."
             )
 
         target = self.paths.validate(root, intent.path, allow_create=intent.operation == "create")
 
+        if intent.operation == "create" and target.exists():
+            raise PatchSafetyError("Creation target already exists")
         if target.exists():
             if target.stat().st_size > self.settings.max_patch_file_bytes:
                 raise PatchSafetyError("Target file exceeds safe size limit (500 KB)")
@@ -312,13 +329,17 @@ class PatchEngine:
 
     @staticmethod
     def _read_text(path: Path) -> str:
-        return path.read_text(encoding="utf-8", errors="strict")
+        try:
+            return read_exact_source(path)
+        except UnsupportedSource as exc:
+            raise PatchSafetyError(str(exc)) from None
 
     @staticmethod
-    def _preserve_line_endings(original: str, new_content: str) -> str:
-        if "\r\n" in original and "\r\n" not in new_content:
-            return new_content.replace("\n", "\r\n")
-        return new_content
+    def _require_patchable(original: str, proposed: str | None = None) -> None:
+        try:
+            require_patchable(original, proposed)
+        except UnsupportedSource as exc:
+            raise PatchSafetyError(str(exc)) from None
 
     @staticmethod
     def _reject_suspicious(content: str) -> None:

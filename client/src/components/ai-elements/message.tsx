@@ -321,7 +321,7 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 // General assistant text is untrusted. Mermaid rendering is intentionally
 // reserved for the dedicated repository dependency-graph surface, which has
 // bounded server-generated graph data rather than arbitrary message content.
-// Syntax highlighting belongs in the on-demand Monaco Code workspace. Keeping
+// Source editing belongs in the dedicated Code workspace. Keeping
 // chat markdown lightweight avoids downloading language grammars/wasm for
 // every normal investigation or support conversation.
 const streamdownPlugins = { cjk };

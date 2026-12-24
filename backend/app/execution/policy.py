@@ -2,7 +2,7 @@ import os
 import re
 from pathlib import Path
 
-from app.services.delivery_service import content_hash
+from app.services.exact_source import raw_file_sha256
 
 
 class ExecutionPolicyError(ValueError):
@@ -49,7 +49,7 @@ class ExecutionPolicy:
             if item.is_file() and ".git" not in item.parts:
                 rel = str(item.relative_to(repo_path)).replace("\\", "/")
                 try:
-                    hashes[rel] = content_hash(item.read_text(encoding="utf-8", errors="ignore"))
+                    hashes[rel] = raw_file_sha256(item)
                 except Exception:
                     continue
         return hashes
@@ -66,7 +66,7 @@ class ExecutionPolicy:
             target = repo_path / rel_path
             if not target.exists():
                 raise ExecutionPolicyError(f"Validation deleted candidate file: {rel_path}")
-            current_hash = content_hash(target.read_text(encoding="utf-8", errors="strict"))
+            current_hash = raw_file_sha256(target)
             if current_hash != expected_hash:
                 raise ExecutionPolicyError(
                     f"Validation altered proposed source file '{rel_path}'. Candidate integrity check failed."

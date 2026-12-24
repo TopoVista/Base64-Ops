@@ -18,6 +18,13 @@ from app.schemas.delivery import (
     ValidationStep,
 )
 from app.services.assurance_ledger_service import AssuranceLedgerService
+from app.services.exact_source import (
+    UnsupportedSource,
+    exact_unified_diff,
+    raw_file_sha256,
+    read_exact_source,
+    require_patchable,
+)
 from app.services.github_service import github_api
 from app.services.patch_delivery_mode import require_patch_delivery
 from app.services.policy_authority_service import PolicyAuthorityService
@@ -362,27 +369,35 @@ class DeliveryService:
             if not branch_result["success"]:
                 return await self._fail(locked, typed_plan, "branch", branch_result["output"])
 
-            # Verify current source file hashes against approved original_hash before mutation
+            # Verify exact current and proposed bytes for every plan entry before mutation.
             for change in typed_plan.files:
                 current_file = repo_path / change.path
-                if change.change_type == "modify":
-                    if not current_file.exists():
-                        return await self._fail(
-                            locked,
-                            typed_plan,
-                            "patch",
-                            "The source file changed after the remediation was generated. "
-                            "Proposal must be regenerated against the current repository state.",
-                        )
-                    current_text = current_file.read_text(encoding="utf-8", errors="strict")
-                    if content_hash(current_text) != change.original_hash:
-                        return await self._fail(
-                            locked,
-                            typed_plan,
-                            "patch",
-                            "The source file changed after the remediation was generated. "
-                            "Proposal must be regenerated against the current repository state.",
-                        )
+                proposed = change.proposed_content if change.change_type != "delete" else None
+                try:
+                    if change.change_type == "create":
+                        if current_file.exists():
+                            raise UnsupportedSource("Creation target already exists")
+                        original = ""
+                    else:
+                        original = read_exact_source(current_file)
+                        if content_hash(original) != change.original_hash:
+                            raise UnsupportedSource("Exact original source hash differs")
+                    require_patchable(original, proposed)
+                    expected = "" if change.change_type == "delete" else proposed
+                    if expected is None or content_hash(expected) != change.proposed_hash:
+                        raise UnsupportedSource("Exact proposed source hash differs")
+                    reviewed = exact_unified_diff(
+                        original, expected,
+                        old_path="/dev/null" if change.change_type == "create" else f"a/{change.path}",
+                        new_path="/dev/null" if change.change_type == "delete" else f"b/{change.path}",
+                    )
+                    if not reviewed or reviewed != change.unified_diff:
+                        raise UnsupportedSource("Exact reviewed text diff is empty or differs from proposed bytes")
+                except (OSError, UnsupportedSource, UnicodeError):
+                    return await self._fail(
+                        locked, typed_plan, "patch",
+                        "Exact source bytes or line-ending convention differ; regenerate and review the proposal.",
+                    )
 
             # Apply exact approved bytes
             for change in typed_plan.files:
@@ -392,8 +407,7 @@ class DeliveryService:
                         target.unlink()
                 else:
                     self.workspace.write_file(repo_path, change.path, change.proposed_content or "")
-                    applied = self.workspace.read_file(repo_path, change.path)
-                    if content_hash(applied) != change.proposed_hash:
+                    if raw_file_sha256(repo_path / change.path) != change.proposed_hash:
                         return await self._fail(
                             locked, typed_plan, "patch", "Resulting file hash did not match approved patch"
                         )
@@ -412,6 +426,20 @@ class DeliveryService:
                     locked, typed_plan, "commit", "Candidate commit identity unavailable.", validation
                 )
             effects["commit_sha"] = candidate_sha
+            # Git attributes/filters can transform staged bytes. Confirm the
+            # actual immutable committed blobs before any remote push.
+            for change in typed_plan.files:
+                committed = self.workspace.read_file_at_ref(repo_path, change.path, candidate_sha)
+                if change.change_type == "delete":
+                    exact = self.workspace.tracked_file_at_ref(repo_path, change.path, candidate_sha) is False
+                else:
+                    exact = committed is not None and content_hash(committed) == change.proposed_hash
+                if not exact:
+                    return await self._fail(
+                        locked, typed_plan, "commit",
+                        "Committed source bytes differ from the reviewed proposal; no remote push attempted.",
+                        validation, effects=effects,
+                    )
             if (
                 await self.workspace.remote_branch_head(user_id, typed_plan.repository_id, typed_plan.base_branch)
                 != typed_plan.base_sha

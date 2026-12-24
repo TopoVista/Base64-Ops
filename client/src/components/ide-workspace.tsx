@@ -11,7 +11,7 @@
  */
 
 import { DiffViewer } from "@/components/diff-viewer";
-import { VSCodeEditor } from "@/components/vscode-editor";
+import { SourceReviewEditor } from "@/components/source-review-editor";
 import { getSessionGitDiff, getSessionGitStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/theme-provider";
@@ -999,7 +999,7 @@ function ReviewPanel({ file, draft, deliveryPlan, ci, stagedForCommit, reviewedF
             {stagedForCommit ? "Staged exact source" : reviewedFilePaths.length ? "Locally staged source" : "Current affected source"}
           </div>
           <div className="min-h-0 flex-1 overflow-hidden p-3">
-            {file ? <VSCodeEditor value={draft} onChange={() => {}} path={file.path} sha={file.headSha} editable={false} truncated={false} ideTheme={ideTheme} />
+            {file ? <SourceReviewEditor originalValue={file.content} value={draft} onChange={() => {}} path={file.path} sha={file.headSha} editable={false} truncated={file.truncated} ideTheme={ideTheme} />
               : <p className="text-[12px]" style={{ color: "var(--ide-fg-dim)" }}>Loading source…</p>}
           </div>
         </div>
@@ -1450,7 +1450,7 @@ export function IDEWorkspace({
                     </div>
                   ) : file ? (
                     <div className="h-full overflow-hidden">
-                      <VSCodeEditor value={draft} onChange={onDraftChange} path={file.path} sha={file.headSha}
+                      <SourceReviewEditor originalValue={file.content} value={draft} onChange={onDraftChange} path={file.path} sha={file.headSha}
                         editable={file.editable && !file.truncated} truncated={file.truncated} ideTheme={ideTheme} />
                     </div>
                   ) : (
