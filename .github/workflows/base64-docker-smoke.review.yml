@@ -1,0 +1,134 @@
+name: Isolated Base64 Docker smoke
+
+on:
+  push:
+    branches: [review/base64-docker-smoke]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: base64-docker-smoke
+  cancel-in-progress: true
+
+jobs:
+  docker-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact reviewed release candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 263498bebfe5a27ba30baaad833bdb3817bf313c
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build tracked source and verify isolated startup
+        shell: bash
+        env:
+          REVIEWED_SHA: 263498bebfe5a27ba30baaad833bdb3817bf313c
+          REVIEWED_TREE: 04ddbfbd45e8bb888733eddee133d7ae9765d9c1
+          MONGO_IMAGE: mongo:7.0@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208
+          REDIS_IMAGE: redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
+          PYTHON_BASE: python:3.13.5-slim@sha256:4c2cf9917bd1cbacc5e9b07320025bdb7cdf2df7b0ceaccb55e9dd7e30987419
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$REVIEWED_TREE"
+          root="$(mktemp -d "$RUNNER_TEMP/base64-smoke.XXXXXX")"
+          image="base64-smoke:${REVIEWED_SHA:0:12}"
+          cleanup() {
+            for name in base64-smoke-degraded base64-smoke-api base64-smoke-mongo base64-smoke-redis; do
+              docker rm -f "$name" >/dev/null 2>&1 || true
+            done
+            docker network rm base64-smoke-internal >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          # No .git, workspace extras, user files, secrets or build args.
+          git archive "$REVIEWED_SHA" backend | tar -x -C "$root"
+          # Preserve the exact production Dockerfile; record the official image identity.
+          docker pull "$PYTHON_BASE"
+          docker tag "$PYTHON_BASE" python:3.13.5-slim
+          docker image inspect "$PYTHON_BASE" --format 'Python base: {{json .RepoDigests}}'
+          docker build --pull=false --tag "$image" "$root/backend"
+          docker image inspect "$image" --format 'Built image: {{.Id}}'
+          docker run --rm --network none --entrypoint python "$image" --version
+          docker run --rm --network none --entrypoint python "$image" -m pip check
+
+          # Runtime never gets real keys, external network or Docker socket.
+          common=(
+            -e ENVIRONMENT=development -e PORT=10000
+            -e EXECUTION_MODE=disabled -e PATCH_DELIVERY_MODE=read-only
+            -e MODEL_ROUTING_PUBLIC_ROUTE=deterministic_only
+            -e MODEL_ROUTING_PRIVATE_ROUTE=deterministic_only
+            -e MODEL_ROUTING_REGULATED_ROUTE=deterministic_only
+            -e MODEL_ROUTING_RESTRICTED_ROUTE=deterministic_only
+            -e MONGO_CONNECT_MAX_RETRIES=0 -e MONGO_CONNECT_TIMEOUT_MS=1500
+            -e MONGO_RECONNECT_INTERVAL_SECONDS=5 -e MONGO_DB_NAME=base64_smoke
+          )
+          expect_json() {
+            local name="$1" path="$2" code="$3" field="$4" value="$5"
+            # Poll at most 180 seconds; each command is bounded.
+            for attempt in $(seq 1 30); do
+              if timeout 4s docker exec "$name" python -c '
+          import sys, json, urllib.request, urllib.error
+          path, expected, key, value = sys.argv[1:]
+          try:
+              response=urllib.request.urlopen("http://127.0.0.1:10000"+path, timeout=2)
+          except urllib.error.HTTPError as exc:
+              response=exc
+          data=json.loads(response.read(32768))
+          actual=data
+          for part in key.split("."):
+              actual=actual[part]
+          assert response.code==int(expected) and str(actual).lower()==value.lower()
+          ' "$path" "$code" "$field" "$value" >/dev/null 2>&1; then
+                printf '%s %s HTTP %s %s=%s\n' "$name" "$path" "$code" "$field" "$value"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "FAIL: $name $path did not reach HTTP $code $field=$value" >&2
+            return 1
+          }
+
+          docker run -d --name base64-smoke-degraded --network none "${common[@]}" \
+            -e MONGO_URI=mongodb://127.0.0.1:27017 "$image" >/dev/null
+          expect_json base64-smoke-degraded /health 200 status degraded
+          expect_json base64-smoke-degraded /ready 503 status not_ready
+          expect_json base64-smoke-degraded /api/system/capabilities 200 patch_delivery.enabled false
+          docker rm -f base64-smoke-degraded >/dev/null
+
+          # Pull public official images by verified immutable manifest digests.
+          docker pull "$MONGO_IMAGE"
+          docker pull "$REDIS_IMAGE"
+          docker network create --internal base64-smoke-internal >/dev/null
+          docker run -d --name base64-smoke-mongo --network base64-smoke-internal "$MONGO_IMAGE" >/dev/null
+          docker run -d --name base64-smoke-redis --network base64-smoke-internal "$REDIS_IMAGE" >/dev/null
+          for attempt in $(seq 1 30); do
+            if timeout 4s docker exec base64-smoke-mongo mongosh --quiet --eval 'quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)' >/dev/null 2>&1 &&
+               timeout 4s docker exec base64-smoke-redis redis-cli ping | grep -qx PONG; then
+              break
+            fi
+            test "$attempt" -lt 30
+            sleep 2
+          done
+          docker run -d --name base64-smoke-api --network base64-smoke-internal "${common[@]}" \
+            -e MONGO_URI=mongodb://base64-smoke-mongo:27017 \
+            -e REDIS_URL=redis://base64-smoke-redis:6379 \
+            -e RATE_LIMIT_FAIL_CLOSED=true "$image" >/dev/null
+          expect_json base64-smoke-api /health 200 database connected
+          expect_json base64-smoke-api /ready 200 status ready
+          expect_json base64-smoke-api /ready 200 rateLimit connected
+          expect_json base64-smoke-api /api/system/capabilities 200 patch_delivery.enabled false
+
+          docker stop --time 5 base64-smoke-redis >/dev/null
+          expect_json base64-smoke-api /ready 503 rateLimit unavailable
+          docker start base64-smoke-redis >/dev/null
+          expect_json base64-smoke-api /ready 200 status ready
+
+          docker stop --time 5 base64-smoke-mongo >/dev/null
+          expect_json base64-smoke-api /ready 503 database unavailable
+          docker start base64-smoke-mongo >/dev/null
+          expect_json base64-smoke-api /ready 200 status ready
+          echo "Synthetic Docker startup, strict readiness, read-only capability and recovery checks passed."
