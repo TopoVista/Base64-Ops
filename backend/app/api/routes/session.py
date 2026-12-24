@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_current_user
@@ -16,6 +16,7 @@ from app.schemas.session import (
     SessionChatRequest,
 )
 from app.services.assurance_ledger_service import AssuranceLedgerService
+from app.services.ci_attempt_history import read_attempt_history
 from app.services.delivery_contract import DELIVERY_HEADER, require_delivery_contract
 from app.services.patch_delivery_mode import require_patch_delivery
 from app.services.session_service import (
@@ -113,6 +114,20 @@ async def reindex(
         repo_url=payload.repoUrl if payload else None,
         default_branch=payload.defaultBranch if payload else None,
     )
+
+
+@router.get("/{slug_id}/ci/attempt-history")
+async def ci_attempt_history(
+    slug_id: str,
+    response: Response,
+    run_id: int = Query(gt=0),
+    sha: str = Query(min_length=40, max_length=40),
+    attempt: list[int] = Query(min_length=1, max_length=5),
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Only explicit reads for the selected incident; no cached or written results."""
+    response.headers["Cache-Control"] = "no-store"
+    return await read_attempt_history(user["_id"], slug_id, run_id, sha, attempt)
 
 
 @router.get("/{slug_id}/rag/sources")

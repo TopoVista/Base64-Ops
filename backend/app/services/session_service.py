@@ -354,55 +354,45 @@ async def get_session_by_slug(user_id: str, slug_id: str) -> dict:
         {"userId": user_id, "sessionId": session["_id"]}, sort=[("createdAt", -1)]
     )
     command_center = None
-    if latest:
-        # Delivery results are mutable only for read-only follow-up state such
-        # as CI verification. Load the canonical delivery record rather than
-        # serving a stale nested snapshot from the original investigation.
+    # Ordinary interrupts are not delivery actions. Read their canonical
+    # scoped pending records separately instead of dropping them whenever a
+    # current plan exists. Never resurrect a stale nested pending snapshot.
+    ordinary_approvals = await (
+        db.approvals.find({
+            "userId": user_id, "sessionId": session["_id"], "deliveryPlanId": None, "status": "pending",
+        }).sort("createdAt", -1).to_list(20)
+    )
+    if latest or ordinary_approvals:
+        latest = latest or {}
         delivery_result = latest.get("deliveryResult")
         delivery_plan = latest.get("deliveryPlan") or {}
         plan_id = delivery_plan.get("id")
-        approvals = latest.get("approvals", [])
+        snapshots = {str(item.get("id")): item for item in (latest.get("approvals") or [])
+                     if isinstance(item, dict) and item.get("id")}
+        current_approvals = []
         if plan_id:
             current_delivery = await db.delivery_results.find_one(
                 {"user_id": user_id, "delivery_plan_id": plan_id}, sort=[("created_at", -1)]
             )
             if current_delivery:
                 delivery_result = current_delivery
-            # Approval records are mutable: a reviewer can reject one, a
-            # commit-message edit can invalidate it, and a replacement
-            # approval can be created later. The nested investigation copy is
-            # display context only, so resolve the canonical plan-bound
-            # pending record before presenting the Code workspace.
-            current_approvals = (
-                await db.approvals.find(
-                    {
-                        "userId": user_id,
-                        "sessionId": session["_id"],
-                        "deliveryPlanId": plan_id,
-                        "status": "pending",
-                    }
-                )
-                .sort("createdAt", -1)
-                .to_list(20)
+            current_approvals = await (
+                db.approvals.find({
+                    "userId": user_id, "sessionId": session["_id"],
+                    "deliveryPlanId": plan_id, "status": "pending",
+                }).sort("createdAt", -1).to_list(20)
             )
-            if current_approvals:
-                # A plan can legitimately have more than one pending action:
-                # e.g. a normal draft-PR delivery approval and a separately
-                # bound, opt-in candidate-verification approval.  Returning
-                # only the newest record hid the other action in the Code
-                # workspace.  Canonical pending records control mutable
-                # status/binding; the immutable investigation snapshot only
-                # supplies safe display metadata.
-                snapshots = {
-                    str(item.get("id")): item for item in approvals if isinstance(item, dict) and item.get("id")
-                }
-                resolved_approvals = [
-                    {**snapshots.pop(str(current.get("id")), {}), **current} for current in current_approvals
-                ]
-                # Do not resurrect invalidated/rejected snapshot records from
-                # the original investigation. The canonical pending records
-                # are the only actions the reviewer may still take.
-                approvals = resolved_approvals
+        approvals = []
+        seen_ids = set()
+        for current in [*current_approvals, *ordinary_approvals]:
+            identifier = current.get("id")
+            if not identifier or identifier in seen_ids:
+                continue
+            seen_ids.add(identifier)
+            # Snapshot supplies display context only, never action binding.
+            display = {key: value for key, value in snapshots.get(str(identifier), {}).items()
+                       if key in {"action", "summary", "blastRadius", "rollback", "risk", "riskLevel", "validation"}}
+            approvals.append({**display, **current})
         command_center = {
             "runId": latest.get("runId"),
             "repository": latest.get("repository", {}),
@@ -1073,13 +1063,17 @@ async def chat_stream(
         if interrupt:
             approval_payload = {
                 **interrupt,
+                "userId": user_id,
                 "sessionId": session["_id"],
                 "slugId": session["slugId"],
                 "status": "pending",
                 "createdAt": utc_now(),
                 "updatedAt": utc_now(),
             }
-            await get_db().approvals.update_one({"id": approval_payload["id"]}, {"$set": approval_payload}, upsert=True)
+            await get_db().approvals.update_one(
+                {"id": approval_payload["id"], "userId": user_id, "sessionId": session["_id"]},
+                {"$set": approval_payload}, upsert=True,
+            )
 
         repository_context = {
             "name": result.get("repo_name"),
@@ -1310,8 +1304,8 @@ async def decide_approval(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Approval already decided")
     decision = payload.model_dump()
     if payload.decision == "reject":
-        await db.approvals.update_one(
-            {"id": approval_id, "userId": user_id, "status": "pending"},
+        decision_write = await db.approvals.update_one(
+            {"id": approval_id, "userId": user_id, "sessionId": session["_id"], "status": "pending"},
             {
                 "$set": {
                     "status": "rejected" if approval.get("deliveryPlanId") else "reject",
@@ -1320,11 +1314,19 @@ async def decide_approval(
                 }
             },
         )
+        if decision_write.matched_count == 0:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Approval was already decided")
         message = await append_message(session["_id"], "assistant", "Approval rejected. No action was run.")
-        await db.investigations.update_many(
-            {"userId": user_id, "sessionId": session["_id"], "runId": approval.get("runId")},
-            {"$set": {"approvals": [{**approval, "status": "reject"}], "deliveryResult": {"status": "rejected"}}},
-        )
+        # An approval decision is not an executed delivery. Never overwrite
+        # another approval's evidence, a candidate check or an observed PR
+        # result. A missing historical run binding grants no snapshot write.
+        run_id = approval.get("runId")
+        if isinstance(run_id, str) and run_id.strip():
+            await db.investigations.update_many(
+                {"userId": user_id, "sessionId": session["_id"], "runId": run_id,
+                 "approvals.id": approval_id},
+                {"$set": {"approvals.$.status": "reject"}},
+            )
         return {"approval": {**approval, "status": "reject"}, "message": serialize_doc(message)}
     kind = approval_delivery_kind(approval)
     if require_exact_delivery and kind != "create_draft_pull_request":
@@ -1600,10 +1602,15 @@ async def decide_approval(
             "message": serialize_doc(message),
             "result": execution,
         }
-    await db.approvals.update_one(
-        {"id": approval_id, "userId": user_id},
+    # The initial read can be stale by the time this request reaches the
+    # decision write. Claim the original scoped pending row before continuing
+    # an ordinary interrupt so reject, approve and edit have a single winner.
+    decision_write = await db.approvals.update_one(
+        {"id": approval_id, "userId": user_id, "sessionId": session["_id"], "status": "pending"},
         {"$set": {"status": payload.decision, "decision": decision, "updatedAt": utc_now()}},
     )
+    if decision_write.matched_count != 1:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Approval was already decided")
     result = await agent_graph.resume(slug_id, decision)
     final = result.get("final", "Approved action completed.")
     message = await append_message(session["_id"], "assistant", final, result.get("sources", []))

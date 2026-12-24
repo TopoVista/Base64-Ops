@@ -116,6 +116,7 @@ def test_session_hydration_returns_only_the_users_latest_command_center(monkeypa
             }
         ])
         messages = Collection([])
+        approvals = Collection([])
         investigations = Collection([
             {
                 "userId": "user_a", "sessionId": "ses_a", "runId": "run_latest",
@@ -216,6 +217,14 @@ def test_session_hydration_uses_the_canonical_pending_delivery_approval(monkeypa
                     "status": "pending",
                     "action_type": "dispatch_candidate_verification",
                 },
+                {"id": "apr_ordinary", "userId": "user_a", "sessionId": "ses_a",
+                 "status": "pending", "action": "ordinary tool", "args": {"mode": "inspect"}},
+                {"id": "apr_rejected", "userId": "user_a", "sessionId": "ses_a",
+                 "status": "reject", "action": "ordinary tool"},
+                {"id": "apr_foreign", "userId": "user_b", "sessionId": "ses_a",
+                 "status": "pending", "action": "ordinary tool"},
+                {"id": "apr_other_session", "userId": "user_a", "sessionId": "ses_b",
+                 "status": "pending", "action": "ordinary tool"},
             ]
         )
 
@@ -227,10 +236,17 @@ def test_session_hydration_uses_the_canonical_pending_delivery_approval(monkeypa
     result = asyncio.run(session_service.get_session_by_slug("user_a", "diagnose"))
 
     approvals = result["commandCenter"]["approvals"]
-    assert {approval["id"] for approval in approvals} == {"apr_current", "apr_candidate"}
+    assert {approval["id"] for approval in approvals} == {"apr_current", "apr_candidate", "apr_ordinary"}
+    ordinary = next(approval for approval in approvals if approval["id"] == "apr_ordinary")
+    assert ordinary["args"] == {"mode": "inspect"} and "deliveryPlanId" not in ordinary
     assert next(approval for approval in approvals if approval["id"] == "apr_candidate")["action_type"] == (
         "dispatch_candidate_verification"
     )
+
+    # Ordinary persisted approvals survive even without a latest investigation.
+    Database.investigations.documents = []
+    result = asyncio.run(session_service.get_session_by_slug("user_a", "diagnose"))
+    assert [approval["id"] for approval in result["commandCenter"]["approvals"]] == ["apr_ordinary"]
 
 
 def test_request_delivery_approval_reuses_a_plan_bound_pending_record(monkeypatch) -> None:

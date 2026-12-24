@@ -1,5 +1,6 @@
 import ChatInterface from "@/components/chat";
 import { DeliveryCompatibilityNotice } from "@/components/delivery-compatibility-notice";
+import { IncidentWorkspace } from "@/components/incident-workspace";
 import { approvalOutcome, historicalDeliveryStatus } from "@/lib/delivery-contract";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -275,128 +276,7 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
   );
 }
 function Overview({ data }: { data: SingleSessionResponse }) {
-  const s = data.commandCenter;
-  const ci = s?.ci;
-  const approval = s?.approvals?.find((a) => a.status === "pending");
-  return (
-    <>
-      <PageTitle
-        title="Overview"
-        description="The current operational picture for this repository, backed by the latest persisted investigation."
-      />
-      <div className="grid gap-4 p-6 xl:grid-cols-3">
-        <Panel title="Repository health" icon={CheckCircle2}>
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Repository</dt>
-              <dd className="truncate">
-                {s?.repository?.name ??
-                  data.session.repoName ??
-                  "Not connected"}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Current SHA</dt>
-              <dd className="font-mono">
-                {shortSha(s?.repository?.commit_sha)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Index</dt>
-              <dd>{data.session.indexStatus ?? "not started"}</dd>
-            </div>
-          </dl>
-        </Panel>
-        <Panel title="Latest investigation" icon={FileSearch}>
-          {s?.investigation ? (
-            <>
-              <p className="text-sm font-medium">
-                {label(s.investigation.status)}
-              </p>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                {s.investigation.summary}
-              </p>
-              <Link
-                className="mt-3 inline-block text-sm text-primary hover:underline"
-                to={`/session/${data.session.slugId}/investigation`}
-              >
-                Review evidence and hypotheses
-              </Link>
-            </>
-          ) : (
-            <Empty>Run an investigation to create a traceable diagnosis.</Empty>
-          )}
-        </Panel>
-        <Panel title="Pending approval" icon={ShieldCheck}>
-          {approval ? (
-            <>
-              <p className="text-sm font-medium">{approval.summary}</p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Risk: {approval.riskLevel ?? "approval required"}
-              </p>
-              <Link
-                className="mt-3 inline-block text-sm text-primary hover:underline"
-                to={`/session/${data.session.slugId}/changes`}
-              >
-                Review exact change
-              </Link>
-            </>
-          ) : (
-            <Empty>
-              No approval is pending. Read-only investigation never needs
-              approval.
-            </Empty>
-          )}
-        </Panel>
-        <Panel title="CI signal" icon={Workflow} className="xl:col-span-2">
-          {ci ? (
-            <div className="grid gap-2 text-sm md:grid-cols-2">
-              <p>
-                <span className="text-muted-foreground">Workflow:</span>{" "}
-                {ci.workflow_name ?? "Unknown"} · run #{ci.run_id}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Run SHA:</span>{" "}
-                <span className="font-mono">{shortSha(ci.head_sha)}</span>
-              </p>
-              <p>
-                <span className="text-muted-foreground">Failed jobs:</span>{" "}
-                {ci.failed_jobs.map((job) => job.name).join(", ") || "None"}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Current status:</span>{" "}
-                {label(ci.applicability)}
-              </p>
-            </div>
-          ) : (
-            <Empty>
-              No GitHub Actions failure has been investigated in this session.
-            </Empty>
-          )}
-        </Panel>
-        <Panel title="Next safe actions" icon={Activity}>
-          {data.session.repoUrl ? (
-            <div className="flex flex-wrap gap-2">
-              <Link
-                className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
-                to={`/session/${data.session.slugId}/assistant`}
-              >
-                Ask the assistant
-              </Link>
-              <Link
-                className="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
-                to={`/session/${data.session.slugId}/knowledge`}
-              >
-                Check knowledge index
-              </Link>
-            </div>
-          ) : (
-            <Empty>Connect a repository before beginning a session.</Empty>
-          )}
-        </Panel>
-      </div>
-    </>
-  );
+  return <IncidentWorkspace data={data} />;
 }
 function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;

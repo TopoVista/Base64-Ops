@@ -44,7 +44,7 @@ def test_capability_and_admission(monkeypatch):
         approvals=SimpleNamespace(
             find_one=AsyncMock(side_effect=lambda q: records.get(q["id"])),
             find_one_and_update=AsyncMock(side_effect=AssertionError("no approval reservation")),
-            update_one=AsyncMock(),
+            update_one=AsyncMock(return_value=SimpleNamespace(matched_count=1)),
         ),
         investigations=SimpleNamespace(update_many=AsyncMock()),
     )
@@ -172,3 +172,99 @@ def test_explicit_malformed_envelope_and_noncanonical_pr_never_promote_flat_fiel
     ):
         actual = delivery_display_record({**row, "pull_request_url": url}, "p")
         assert actual["status"] == "unconfirmed" and "pull_request_url" not in actual
+
+
+def test_rejection_does_not_replace_plan_or_delivery_evidence(monkeypatch):
+    """Exercise actual HTTP route/service with synthetic scoped persistence."""
+    from copy import deepcopy
+
+    app = FastAPI()
+    app.include_router(session.router, prefix="/session")
+    app.dependency_overrides[session.get_current_user] = lambda: {"_id": "owner"}
+    original_receipt = {"status": "success", "delivery_plan_id": "p", "ledgerReceiptId": "synthetic"}
+    for kind in ("ordinary", "ordinary-without-run", "candidate", "exact", "unknown"):
+        ordinary = {"id": "ordinary", "status": "pending", "action": "ordinary interrupt", "runId": "run"}
+        candidate = {
+            "id": "candidate",
+            "status": "pending",
+            "deliveryPlanId": "p",
+            "runId": "run",
+            "action_type": "dispatch_candidate_verification",
+        }
+        exact = {
+            "id": "exact",
+            "status": "pending",
+            "deliveryPlanId": "p",
+            "runId": "run",
+            "action_type": "create_draft_pull_request",
+        }
+        unknown = {"id": "unknown", "status": "pending", "deliveryPlanId": "p", "runId": "run"}
+        record = {
+            "ordinary": ordinary,
+            "ordinary-without-run": {**ordinary, "runId": None},
+            "candidate": candidate,
+            "exact": exact,
+            "unknown": unknown,
+        }[kind]
+        snapshot = {
+            "approvals": deepcopy([ordinary, candidate, exact, unknown]),
+            "deliveryPlan": {"id": "p"},
+            "deliveryResult": deepcopy(original_receipt),
+        }
+
+        async def update_snapshot(query, changes, record=record, snapshot=snapshot):
+            assert query == {"userId": "owner", "sessionId": "s", "runId": "run", "approvals.id": record["id"]}
+            assert changes == {"$set": {"approvals.$.status": "reject"}}
+            for item in snapshot["approvals"]:
+                if item["id"] == record["id"]:
+                    item["status"] = "reject"
+
+        db = SimpleNamespace(
+            sessions=SimpleNamespace(find_one=AsyncMock(return_value={"_id": "s"})),
+            approvals=SimpleNamespace(find_one=AsyncMock(return_value=record), update_one=AsyncMock()),
+            investigations=SimpleNamespace(update_many=AsyncMock(side_effect=update_snapshot)),
+        )
+        monkeypatch.setattr(session_service, "get_db", lambda db=db: db)
+        monkeypatch.setattr(session_service, "append_message", AsyncMock(return_value={"content": "rejected"}))
+        resume = AsyncMock(side_effect=AssertionError("rejection must never resume action"))
+        monkeypatch.setattr(session_service.agent_graph, "resume", resume)
+        with TestClient(app) as client:
+            response = client.post(f"/session/demo/approval/{record['id']}", json={"decision": "reject"})
+        assert response.status_code == 200 and response.json()["approval"]["status"] == "reject"
+        assert snapshot["deliveryResult"] == original_receipt and snapshot["deliveryPlan"] == {"id": "p"}
+        assert len(snapshot["approvals"]) == 4
+        assert all(
+            item["status"] == ("reject" if item["id"] == record["id"] and record.get("runId") else "pending")
+            for item in snapshot["approvals"]
+        )
+        assert db.investigations.update_many.await_count == (1 if record.get("runId") else 0)
+        db.approvals.update_one.assert_awaited_once()
+        assert db.approvals.update_one.await_args.args[0] == {
+            "id": record["id"],
+            "userId": "owner",
+            "sessionId": "s",
+            "status": "pending",
+        }
+        resume.assert_not_awaited()
+
+
+def test_rejection_loses_pending_race_without_message_or_snapshot(monkeypatch):
+    app = FastAPI()
+    app.include_router(session.router, prefix="/session")
+    app.dependency_overrides[session.get_current_user] = lambda: {"_id": "owner"}
+    db = SimpleNamespace(
+        sessions=SimpleNamespace(find_one=AsyncMock(return_value={"_id": "s"})),
+        approvals=SimpleNamespace(
+            find_one=AsyncMock(return_value={"id": "a", "status": "pending", "action": "ordinary", "runId": "r"}),
+            update_one=AsyncMock(return_value=SimpleNamespace(matched_count=0)),
+        ),
+        investigations=SimpleNamespace(update_many=AsyncMock()),
+    )
+    monkeypatch.setattr(session_service, "get_db", lambda: db)
+    append = AsyncMock()
+    monkeypatch.setattr(session_service, "append_message", append)
+    with TestClient(app) as client:
+        response = client.post("/session/demo/approval/a", json={"decision": "reject"})
+    assert response.status_code == 409
+    append.assert_not_awaited()
+    db.investigations.update_many.assert_not_awaited()
