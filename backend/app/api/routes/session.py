@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_current_user
@@ -16,6 +16,8 @@ from app.schemas.session import (
     SessionChatRequest,
 )
 from app.services.assurance_ledger_service import AssuranceLedgerService
+from app.services.delivery_contract import DELIVERY_HEADER, require_delivery_contract
+from app.services.patch_delivery_mode import require_patch_delivery
 from app.services.session_service import (
     analyze_session_counterfactual_verification,
     analyze_session_delivery_impact,
@@ -94,8 +96,9 @@ async def approval(
     approval_id: str,
     payload: ApprovalDecisionRequest,
     user: dict = Depends(get_current_user),
+    delivery_contract: str | None = Header(default=None, alias=DELIVERY_HEADER),
 ) -> dict:
-    return await decide_approval(user["_id"], slug_id, approval_id, payload)
+    return await decide_approval(user["_id"], slug_id, approval_id, payload, delivery_contract=delivery_contract)
 
 
 @router.post("/{slug_id}/rag/reindex")
@@ -265,7 +268,10 @@ async def update_commit_message(
     plan_id: str,
     payload: CommitMessageUpdateRequest,
     user: dict = Depends(get_current_user),
+    delivery_contract: str | None = Header(default=None, alias=DELIVERY_HEADER),
 ) -> dict:
+    require_delivery_contract(delivery_contract)
+    require_patch_delivery()
     return await update_delivery_commit_message(user["_id"], slug_id, plan_id, payload)
 
 
@@ -274,9 +280,12 @@ async def request_plan_approval(
     slug_id: str,
     plan_id: str,
     user: dict = Depends(get_current_user),
+    delivery_contract: str | None = Header(default=None, alias=DELIVERY_HEADER),
 ) -> dict:
     """Create a new exact approval record; it never executes a delivery."""
 
+    require_delivery_contract(delivery_contract)
+    require_patch_delivery()
     return await request_delivery_approval(user["_id"], slug_id, plan_id)
 
 
@@ -285,9 +294,12 @@ async def request_candidate_verification(
     slug_id: str,
     plan_id: str,
     user: dict = Depends(get_current_user),
+    delivery_contract: str | None = Header(default=None, alias=DELIVERY_HEADER),
 ) -> dict:
     """Create a separate, exact approval for an opt-in App verification run."""
 
+    require_delivery_contract(delivery_contract)
+    require_patch_delivery()
     return await request_candidate_verification_approval(user["_id"], slug_id, plan_id)
 
 

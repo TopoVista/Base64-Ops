@@ -1,4 +1,6 @@
 import ChatInterface from "@/components/chat";
+import { DeliveryCompatibilityNotice } from "@/components/delivery-compatibility-notice";
+import { approvalOutcome, historicalDeliveryStatus } from "@/lib/delivery-contract";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { IDEWorkspace } from "@/components/ide-workspace";
@@ -1242,7 +1244,7 @@ function History({ data }: { data: SingleSessionResponse }) {
         <Panel title="Delivery outcome" icon={GitCommitHorizontal}>
           {s?.deliveryResult ? (
             <div className="space-y-2 text-sm">
-              <p>Status: {s.deliveryResult.status}</p>
+              <p>Status: {historicalDeliveryStatus(s.deliveryResult.status,s.deliveryResult.receipt_metadata_bound) ?? "unconfirmed"}</p>
               {s.deliveryResult.commit_sha ? (
                 <p className="font-mono">{s.deliveryResult.commit_sha}</p>
               ) : null}
@@ -1313,6 +1315,7 @@ function SessionPage() {
   return (
     <main className="flex h-full min-h-0 w-full flex-col overflow-hidden">
       <ContextBar data={data} />
+      <DeliveryCompatibilityNotice />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {section === "overview" ? (
           <Overview {...props} />
@@ -1608,7 +1611,7 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
         );
         return { approvalUpdated: true };
       }
-      return decideSessionApproval(slugId, pendingApproval.id, {
+      return decideSessionApproval(slugId, pendingApproval, {
         decision: "approve",
         note: "Approved from the Code workspace",
       });
@@ -1623,9 +1626,9 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
           "Commit message updated. Review the replacement approval, then apply and push the exact plan.",
         );
       } else {
-        toast.success(
-          "Approved delivery completed. GitHub Actions will report the new commit status when the run finishes.",
-        );
+        const outcome = approvalOutcome("approval" in result ? result.approval : null, "result" in result ? result.result : null, "approve", pendingApproval?.id);
+        if (outcome.kind === "delivery") toast[outcome.tone](outcome.message);
+        else toast.error("Delivery was not confirmed. Inspect the outcome before retrying.");
       }
     },
     onError: (error) =>
@@ -1684,19 +1687,16 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
       if (!candidateVerificationPendingApproval) {
         throw new Error("No candidate verification approval is available.");
       }
-      return decideSessionApproval(slugId, candidateVerificationPendingApproval.id, {
+      return decideSessionApproval(slugId, candidateVerificationPendingApproval, {
         decision: "approve",
         note: "Approved candidate verification from the Code workspace",
       });
     },
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["session", slugId] });
-      const execution = result.result as { status?: string; verificationRunId?: string } | undefined;
-      toast.success(
-        execution?.status === "dispatched"
-          ? `Candidate verification dispatched${execution.verificationRunId ? ` (${execution.verificationRunId})` : ""}. This is not proof that full CI passed.`
-          : "Candidate verification was not dispatched. Review the safe status in the session timeline.",
-      );
+      const outcome = approvalOutcome(result.approval, result.result, "approve",candidateVerificationPendingApproval?.id);
+      if (outcome.kind === "verification") toast[outcome.tone](outcome.message);
+      else toast.error("Candidate verification was not dispatched. Inspect the session timeline.");
     },
     onError: (error) => toast.error(
       error instanceof Error ? error.message : "Candidate verification could not be dispatched.",

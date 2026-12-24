@@ -1,6 +1,7 @@
 import { BASE_API_URL } from "@/lib/env";
 import { getAccessToken } from "@/lib/axios-client";
 import { decideSessionApproval } from "@/lib/api";
+import { approvalOutcome, normalizeDeliverySnapshot } from "@/lib/delivery-contract";
 import type {
   AgentChatStatus,
   AgentMessage,
@@ -301,7 +302,7 @@ export const useAgentSession = (
     setCiSummary(snapshot.ci ?? null);
     setTimeline(snapshot.timeline ?? []);
     setDeliveryPlan(snapshot.deliveryPlan ?? null);
-    setDeliveryResult(snapshot.deliveryResult ?? null);
+    setDeliveryResult(normalizeDeliverySnapshot(snapshot.deliveryResult,snapshot.deliveryPlan?.id));
     setToolResult(snapshot.toolResult ?? null);
     setApprovals(snapshot.approvals ?? []);
     setEvidence(snapshot.evidence ?? []);
@@ -313,7 +314,7 @@ export const useAgentSession = (
       approval: ApprovalRequest,
       decision: "approve" | "edit" | "reject",
     ) => {
-      const result = await decideSessionApproval(slugId, approval.id, {
+      const result = await decideSessionApproval(slugId, approval, {
         decision,
         editedArgs: decision === "edit" ? approval.args : undefined,
       });
@@ -325,10 +326,10 @@ export const useAgentSession = (
       if (result.message) {
         setMessages((current) => [...current, result.message as AgentMessage]);
       }
-      if (result.result && typeof result.result === "object") {
-        setDeliveryResult(result.result as DeliveryResult);
-      }
-      toast.success(decision === "reject" ? "Approval rejected" : "Approved operation resumed");
+      // Result type comes from the server's persisted approval, not the browser draft.
+      const outcome = approvalOutcome(result.approval, result.result, decision,approval.id);
+      if (outcome.recordDelivery) setDeliveryResult(outcome.deliveryResult);
+      toast[outcome.tone](outcome.message);
     },
     [],
   );

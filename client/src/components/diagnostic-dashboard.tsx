@@ -7,6 +7,7 @@ import { DiffViewer } from "@/components/diff-viewer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { applyApprovedPatch, streamDiagnostic } from "@/lib/api";
+import { approvalOutcome } from "@/lib/delivery-contract";
 
 // `react-simple-code-editor` is published as CommonJS with a `default` export.
 // Vite's development pre-bundle can expose that module wrapper directly, while
@@ -93,11 +94,9 @@ export default function DiagnosticDashboard({ slugId, initialLog = "", initialPa
     setDeploying(true);
     try {
       const result = await applyApprovedPatch(slugId, approvalId);
-      if (result.result?.status === "success") {
-        toast.success("Approved draft pull request confirmed.");
-      } else {
-        toast.error(result.result?.reason ?? "Delivery was not confirmed. Inspect the outcome before retrying.");
-      }
+      const outcome=approvalOutcome(result.approval,result.result,"approve",approvalId);
+      if (outcome.kind === "delivery") toast[outcome.tone](outcome.message);
+      else toast.error("Delivery was not confirmed. Inspect the outcome before retrying.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Approved patch could not be delivered.");
     } finally {

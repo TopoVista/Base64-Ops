@@ -50,6 +50,7 @@ export type HistoricalRun = {
   has_trace: boolean;
   ci_run_id?: number | null;
   delivery_status?: string | null;
+  delivery_receipt_metadata_bound?: boolean;
   has_change_impact: boolean;
 };
 

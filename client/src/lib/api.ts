@@ -1,5 +1,6 @@
 import type { AuthResponse } from "@/types/auth.type";
 import API from "./axios-client";
+import { approvalDecisionHeaders, historicalDeliveryStatus, normalizeDeliverySnapshot, requireCompatibleDelivery } from "./delivery-contract";
 import { getAccessToken } from "./axios-client";
 import { BASE_API_URL } from "./env";
 import type {
@@ -179,8 +180,9 @@ export const requestSessionCandidateVerificationApproval = async (
   slugId: string,
   planId: string,
 ): Promise<{ approval: ApprovalRequest; reused: boolean }> => {
+  const headers = await requireCompatibleDelivery(getSystemCapabilities);
   const response = await API.post(
-    `/session/${encodeURIComponent(slugId)}/delivery-plan/${encodeURIComponent(planId)}/candidate-verification/approval`,
+    `/session/${encodeURIComponent(slugId)}/delivery-plan/${encodeURIComponent(planId)}/candidate-verification/approval`, undefined, { headers },
   );
   return response.data as { approval: ApprovalRequest; reused: boolean };
 };
@@ -237,7 +239,7 @@ export const getDevRunReplay = async <T>(runId: string): Promise<T> => {
 };
 
 export const getSystemCapabilities = async <T>(): Promise<T> => {
-  const response = await API.get<T>("/system/capabilities");
+  const response = await API.get<T>("/system/capabilities", { params: { _delivery_check: Date.now() } });
   return response.data;
 };
 
@@ -277,7 +279,7 @@ export const connectGithub = async (
 
 export const decideSessionApproval = async (
   slugId: string,
-  approvalId: string,
+  approval: ApprovalRequest,
   data: {
     decision: "approve" | "edit" | "reject";
     editedArgs?: Record<string, unknown>;
@@ -288,9 +290,10 @@ export const decideSessionApproval = async (
   message?: AgentMessage;
   result?: unknown;
 }> => {
+  const headers = await approvalDecisionHeaders(approval, data.decision, getSystemCapabilities);
   const response = await API.post(
-    `/session/${slugId}/approval/${approvalId}`,
-    data,
+    `/session/${slugId}/approval/${approval.id}`,
+    data, { headers },
   );
   return response.data;
 };
@@ -349,7 +352,8 @@ export const getSessionBySlug = async (
   slugId: string,
 ): Promise<SingleSessionResponse> => {
   const response = await API.get<SingleSessionResponse>(`/session/${slugId}`);
-  return response.data;
+  const snapshot = response.data.commandCenter;
+  return snapshot ? {...response.data, commandCenter:{...snapshot, deliveryResult:normalizeDeliverySnapshot(snapshot.deliveryResult,snapshot.deliveryPlan?.id)}} : response.data;
 };
 
 export const getSessionRunHistory = async (
@@ -358,7 +362,10 @@ export const getSessionRunHistory = async (
   const response = await API.get<SessionRunHistoryResponse>(
     `/session/${slugId}/runs`,
   );
-  return response.data;
+  return {...response.data,runs:response.data.runs.map(run=>{
+    const delivery_status=historicalDeliveryStatus(run.delivery_status,run.delivery_receipt_metadata_bound);
+    return {...run, status:delivery_status ?? run.status, delivery_status};
+  })};
 };
 
 export const getSessionCodeFiles = async (
@@ -608,9 +615,10 @@ export const updateSessionDeliveryCommitMessage = async (
   planId: string,
   commitMessage: string,
 ) => {
+  const headers = await requireCompatibleDelivery(getSystemCapabilities);
   const response = await API.patch(
     `/session/${slugId}/delivery-plan/${planId}/commit-message`,
-    { commitMessage },
+    { commitMessage }, { headers },
   );
   return response.data as {
     deliveryPlan: { id: string; title: string };
@@ -623,8 +631,9 @@ export const requestSessionDeliveryApproval = async (
   slugId: string,
   planId: string,
 ) => {
+  const headers = await requireCompatibleDelivery(getSystemCapabilities);
   const response = await API.post(
-    `/session/${slugId}/delivery-plan/${planId}/approval`,
+    `/session/${slugId}/delivery-plan/${planId}/approval`, undefined, { headers },
   );
   return response.data as { approval: ApprovalRequest; reused: boolean };
 };
@@ -655,8 +664,9 @@ export const applyApprovedPatch = async (
   slugId: string,
   approvalId: string,
 ) => {
-  const response = await API.post("/apply-patch", { slugId, approvalId });
-  return response.data as { result?: { status?: string; reason?: string; result?: { pull_request_url?: string } } };
+  const headers = await requireCompatibleDelivery(getSystemCapabilities);
+  const response = await API.post("/apply-patch", { slugId, approvalId }, { headers });
+  return response.data as { approval: ApprovalRequest; result?: unknown };
 };
 
 export const streamDiagnostic = async (

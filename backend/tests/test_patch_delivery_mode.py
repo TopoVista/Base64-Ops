@@ -55,7 +55,8 @@ async def test_pending_approval_is_not_consumed_when_paused(monkeypatch, paused,
     monkeypatch.setattr(session_service, "get_db", lambda: db)
     with pytest.raises(HTTPException) as exc:
         await session_service.decide_approval(
-            "user", "slug", "approval", ApprovalDecisionRequest(decision=decision)
+            "user", "slug", "approval", ApprovalDecisionRequest(decision=decision),
+            delivery_contract="base64.delivery.v1",
         )
     assert exc.value.status_code == 503
     assert "No branch, draft pull request, or workflow dispatch was initiated" in exc.value.detail
@@ -135,7 +136,7 @@ def test_actual_approval_http_routes_refuse_before_mutation(monkeypatch, paused,
     app.include_router(diagnostic.router)
     app.dependency_overrides[session.get_current_user] = lambda: {"_id": "user"}
     with TestClient(app) as client:
-        result = client.post(request_path, json=payload)
+        result = client.post(request_path, json=payload, headers={"X-Base64-Delivery-Contract": "base64.delivery.v1"})
     assert result.status_code == 503
     assert result.headers["cache-control"] == "no-store"
     assert "No branch, draft pull request, or workflow dispatch was initiated" in result.json()["detail"]

@@ -1,9 +1,10 @@
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.core.config import get_settings
 from app.execution.docker_runtime import DockerSandboxRuntime
+from app.services.delivery_contract import DELIVERY_CONTRACT
 from app.services.github_service import github_app_is_configured, github_incident_reporting_is_configured
 from app.services.patch_delivery_mode import patch_delivery_mode
 
@@ -11,7 +12,9 @@ router = APIRouter(prefix="/system", tags=["system"])
 
 
 @router.get("/capabilities")
-async def get_system_capabilities() -> dict[str, Any]:
+async def get_system_capabilities(response: Response = None) -> dict[str, Any]:
+    if response is not None:
+        response.headers["Cache-Control"] = "no-store"
     settings = get_settings()
     docker_ok = DockerSandboxRuntime.is_available()
     mode = settings.execution_mode.lower()
@@ -46,6 +49,7 @@ async def get_system_capabilities() -> dict[str, Any]:
     else:
         candidate_unavailable_reason = None
     return {
+        "delivery_contract": {"version": DELIVERY_CONTRACT, "partial_is_success": False},
         "patch_delivery": {
             "mode": delivery_mode,
             "enabled": delivery_mode == "enabled",

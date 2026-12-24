@@ -40,6 +40,7 @@ from app.services.ci_investigation_service import CIInvestigationService
 from app.services.ci_request_intent import extract_ci_request_intent
 from app.services.ci_run_resolution_service import CIRunResolutionService
 from app.services.counterfactual_verification_service import CounterfactualVerificationService
+from app.services.delivery_contract import approval_delivery_kind, delivery_display_record, require_delivery_contract
 from app.services.delivery_service import DeliveryService, content_hash
 from app.services.evidence_service import EvidenceService
 from app.services.exact_source import UnsupportedSource, line_convention, require_patchable
@@ -410,7 +411,7 @@ async def get_session_by_slug(user_id: str, slug_id: str) -> dict:
             "ci": latest.get("ci"),
             "timeline": latest.get("timeline", []),
             "deliveryPlan": delivery_plan or None,
-            "deliveryResult": delivery_result,
+            "deliveryResult": delivery_display_record(delivery_result, plan_id),
             "toolResult": latest.get("toolResult"),
             "approvals": approvals,
             "evidence": latest.get("evidence", []),
@@ -1294,7 +1295,10 @@ async def request_candidate_verification_approval(user_id: str, slug_id: str, pl
     return {"approval": serialize_doc(result["approval"]), "reused": result["reused"]}
 
 
-async def decide_approval(user_id: str, slug_id: str, approval_id: str, payload: ApprovalDecisionRequest) -> dict:
+async def decide_approval(
+    user_id: str, slug_id: str, approval_id: str, payload: ApprovalDecisionRequest, *,
+    delivery_contract: str | None = None, require_exact_delivery: bool = False,
+) -> dict:
     db = get_db()
     session = await db.sessions.find_one({"userId": user_id, "slugId": slug_id})
     if not session:
@@ -1322,7 +1326,16 @@ async def decide_approval(user_id: str, slug_id: str, approval_id: str, payload:
             {"$set": {"approvals": [{**approval, "status": "reject"}], "deliveryResult": {"status": "rejected"}}},
         )
         return {"approval": {**approval, "status": "reject"}, "message": serialize_doc(message)}
-    if approval.get("deliveryPlanId") and approval.get("action_type") == "create_draft_pull_request":
+    kind = approval_delivery_kind(approval)
+    if require_exact_delivery and kind != "create_draft_pull_request":
+        raise HTTPException(
+            status_code=409,
+            detail="This endpoint requires an exact draft pull request approval; no action was initiated.",
+            headers={"Cache-Control": "no-store"},
+        )
+    if kind is not None:
+        require_delivery_contract(delivery_contract)
+    if kind == "create_draft_pull_request":
         require_patch_delivery()  # Keep an interrupted rollout approval pending.
         authorizing = await db.approvals.find_one_and_update(
             {"id": approval_id, "userId": user_id, "status": "pending"},
@@ -1455,7 +1468,7 @@ async def decide_approval(user_id: str, slug_id: str, approval_id: str, payload:
             "message": serialize_doc(message),
             "result": execution,
         }
-    if approval.get("deliveryPlanId") and approval.get("action_type") == "dispatch_candidate_verification":
+    if kind == "dispatch_candidate_verification":
         require_patch_delivery()  # Dispatch creates a real candidate ref and workflow run.
         plan = await db.delivery_plans.find_one(
             {"id": approval["deliveryPlanId"], "userId": user_id, "sessionId": session["_id"]}
@@ -2022,12 +2035,13 @@ def _public_approval(approval: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-def _public_delivery_result(delivery: dict[str, Any] | None) -> dict[str, Any] | None:
+def _public_delivery_result(delivery: dict[str, Any] | None, plan_id: str | None) -> dict[str, Any] | None:
     """Return the display-safe delivery outcome and redacted validation summaries."""
 
-    if not delivery:
+    safe = delivery_display_record(delivery, plan_id)
+    if safe is None:
         return None
-    value = serialize_doc(delivery) or {}
+    value = serialize_doc(safe) or {}
     validation = [
         {
             "step_id": _safe_replay_text(item.get("step_id")),
@@ -2041,6 +2055,7 @@ def _public_delivery_result(delivery: dict[str, Any] | None) -> dict[str, Any] |
     return {
         "id": _safe_replay_text(value.get("id")),
         "status": _safe_replay_text(value.get("status")),
+        "receipt_metadata_bound": value.get("receipt_metadata_bound") is True,
         "failure_stage": _safe_replay_text(value.get("failure_stage")),
         "branch_name": _safe_replay_text(value.get("branch_name")),
         "commit_sha": _safe_replay_text(value.get("commit_sha")),
@@ -2339,7 +2354,9 @@ async def _rebuild_run_replay(
             "spans": [_public_span(item) for item in _dict_items(spans)],
             "delivery_plan": _public_delivery_plan(plan if isinstance(plan, dict) else None),
             "approval": _public_approval(approval if isinstance(approval, dict) else None),
-            "delivery_result": _public_delivery_result(delivery if isinstance(delivery, dict) else None),
+            "delivery_result": _public_delivery_result(
+                delivery if isinstance(delivery, dict) else None, resolved_plan_id
+            ),
             "ci_investigation": _public_ci_investigation(ci_context if isinstance(ci_context, dict) else None),
             "tool_result": safe_tool_result(snapshot.get("toolResult")) if snapshot else None,
             "evidence_count": len(evidence),
@@ -2464,7 +2481,8 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
         delivery_results = await (
             db.delivery_results.find(
                 {"user_id": user_id, "delivery_plan_id": {"$in": plan_ids}},
-                {"_id": 0, "delivery_plan_id": 1, "status": 1},
+                {"_id": 0, "delivery_plan_id": 1, "status": 1, "approval_id": 1,
+                 "ledgerReceiptId": 1, "ledgerManifestHash": 1, "pull_request_url": 1},
             )
             .sort("created_at", -1)
             .to_list(len(plan_ids))
@@ -2505,9 +2523,10 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
         investigation = _safe_replay_dict(snapshot.get("investigation"))
         ci = _safe_replay_dict(snapshot.get("ci"))
         delivery_plan = _safe_replay_dict(snapshot.get("deliveryPlan"))
-        delivery_result = _safe_replay_dict(
-            delivery_by_plan.get(str(delivery_plan.get("id"))) or snapshot.get("deliveryResult")
-        )
+        delivery_result = delivery_display_record(
+            delivery_by_plan.get(str(delivery_plan.get("id"))) or snapshot.get("deliveryResult"),
+            delivery_plan.get("id"),
+        ) or {}
         title = (
             _safe_replay_text(delivery_plan.get("title"))
             or _safe_replay_text(investigation.get("summary"))
@@ -2532,6 +2551,7 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
             "has_trace": bool(trace),
             "ci_run_id": _safe_replay_int(ci.get("run_id")),
             "delivery_status": _safe_replay_text(delivery_result.get("status")),
+            "delivery_receipt_metadata_bound": delivery_result.get("receipt_metadata_bound") is True,
             "has_change_impact": str(delivery_plan.get("id")) in impact_plan_ids,
         }
     for run_id, trace in trace_by_run.items():

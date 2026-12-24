@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { DiffViewer } from "@/components/diff-viewer";
 import { Loader } from "@/components/loader";
 import { getDevRunReplay, getSystemCapabilities } from "@/lib/api";
+import { historicalDeliveryStatus } from "@/lib/delivery-contract";
 
 interface DevRunData {
   run_id: string;
@@ -78,6 +79,7 @@ interface DevRunData {
   delivery_result: {
     id?: string | null;
     status?: string | null;
+    receipt_metadata_bound?: boolean;
     failure_stage?: string;
     pull_request_url?: string;
     commit_sha?: string;
@@ -365,12 +367,13 @@ export default function DevRunInspector() {
   // Delivery is the terminal outcome when it exists. A graph run can finish
   // successfully while its subsequent validated delivery fails, so presenting
   // the trace status first would make a failed historical change look green.
-  const replayStatus = delivery_result?.status ?? trace?.status ?? "recorded";
+  const deliveryStatus=historicalDeliveryStatus(delivery_result?.status,delivery_result?.receipt_metadata_bound);
+  const replayStatus = deliveryStatus ?? trace?.status ?? "recorded";
   const replaySucceeded =
-    delivery_result?.status === "success" ||
+    deliveryStatus === "success" ||
     (!delivery_result && trace?.status === "completed");
   const replayFailed =
-    delivery_result?.status === "failed" ||
+    deliveryStatus === "failed" ||
     (!delivery_result && trace?.status === "failed");
 
   return (
@@ -722,7 +725,7 @@ export default function DevRunInspector() {
                     <p>
                       Delivery:{" "}
                       <span className="font-medium text-foreground">
-                        {delivery_result.status}
+                        {deliveryStatus ?? "unconfirmed"}
                       </span>
                     </p>
                     {delivery_result.branch_name && (

@@ -133,6 +133,11 @@ export type DeliveryPlanSummary = {
 
 export type DeliveryResult = {
   status: string;
+  receipt_metadata_bound?: boolean;
+  approval_id?: string;
+  delivery_plan_id?: string;
+  ledgerReceiptId?: string;
+  ledgerManifestHash?: string;
   reason?: string;
   failure_stage?: string;
   branch_name?: string;

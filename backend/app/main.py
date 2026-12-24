@@ -169,7 +169,7 @@ app.add_middleware(
     # creating a cross-origin cookie/CSRF channel we do not need.
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-Base64-Delivery-Contract"],
 )
 
 # Keep edge/CDN WAF and rate limiting in front of the public endpoint. These

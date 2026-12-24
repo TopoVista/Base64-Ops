@@ -183,6 +183,10 @@ class _ReplayDb:
                     "user_id": "user-a",
                     "repository_id": "private-repository-id",
                     "delivery_plan_id": "dlp_a",
+                    "approval_id": "apr_a",
+                    "ledgerReceiptId": "synthetic-receipt",
+                    "ledgerManifestHash": "a" * 64,
+                    "pull_request_url": "https://github.com/fixture/repo/pull/1",
                     "status": "success",
                     "validation_results": [
                         {"step_id": "lint", "status": "passed", "summary": "Ruff completed", "duration_ms": 18}
@@ -661,6 +665,7 @@ async def test_session_run_history_combines_snapshot_and_trace_metadata(monkeypa
             "has_trace": True,
             "ci_run_id": 42,
             "delivery_status": "success",
+            "delivery_receipt_metadata_bound": True,
                 "has_change_impact": True,
         }
     ]
@@ -710,6 +715,7 @@ async def test_session_run_history_joins_each_visible_snapshot_to_its_trace_even
             "has_trace": True,
             "ci_run_id": 42,
             "delivery_status": "success",
+            "delivery_receipt_metadata_bound": True,
                 "has_change_impact": True,
         }
     ]
@@ -746,6 +752,7 @@ async def test_session_run_history_redacts_and_normalizes_legacy_metadata(monkey
             "has_trace": True,
             "ci_run_id": None,
             "delivery_status": "success",
+            "delivery_receipt_metadata_bound": True,
                 "has_change_impact": True,
         }
     ]
@@ -762,3 +769,16 @@ async def test_session_run_history_is_tenant_scoped(monkeypatch: pytest.MonkeyPa
     assert error.value.status_code == 404
     assert db.investigations.queries == []
     assert db.run_traces.queries == []
+
+
+@pytest.mark.asyncio
+async def test_historical_success_without_bound_receipt_is_unconfirmed(monkeypatch):
+    db = _ReplayDb()
+    db.delivery_results.values[0].pop("ledgerReceiptId")
+    monkeypatch.setattr(session_service, "get_db", lambda: db)
+    replay = await session_service.get_run_replay("user-a", "repo-a", "run-a")
+    assert replay["delivery_result"]["status"] == "unconfirmed"
+    assert replay["delivery_result"]["receipt_metadata_bound"] is False
+    history = await session_service.list_session_runs("user-a", "repo-a")
+    assert history["runs"][0]["delivery_status"] == "unconfirmed"
+    assert history["runs"][0]["delivery_receipt_metadata_bound"] is False

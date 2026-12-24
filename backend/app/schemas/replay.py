@@ -130,6 +130,7 @@ class ReplayValidationResult(ReplayPublicModel):
 class ReplayDeliveryResult(ReplayPublicModel):
     id: str | None = None
     status: str | None = None
+    receipt_metadata_bound: bool = False
     failure_stage: str | None = None
     branch_name: str | None = None
     commit_sha: str | None = None
@@ -224,6 +225,7 @@ class HistoricalRun(ReplayPublicModel):
     has_trace: bool = False
     ci_run_id: int | None = None
     delivery_status: str | None = None
+    delivery_receipt_metadata_bound: bool = False
     has_change_impact: bool = False
 
 

@@ -3,6 +3,7 @@ import { useBackendUser } from "@/hooks/use-user";
 import { useClerkApiToken } from "@/components/clerk-token-provider";
 import { getBackendHealth, getGithubRepos, reindexSessionRag } from "@/lib/api";
 import { cn, generateSlugId } from "@/lib/utils";
+import { normalizeDeliverySnapshot } from "@/lib/delivery-contract";
 import type { AgentMessage, ApprovalRequest, CIInvestigationSummary, CommandCenterSnapshot, DeliveryPlanSummary, DeliveryResult, EvidenceItem, InvestigationSummary, RagSource, RelatedMemory, TimelineEvent, ToolResult } from "@/types/agent.type";
 import type { GithubRepo } from "@/types/github.type";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -271,7 +272,9 @@ const RelatedHistoryPanel = ({ memory }: { memory: RelatedMemory[] }) => (
   </div>
 );
 
-const DeliveryPlanPanel = ({ plan, result, expandDiffs = false }: { plan: DeliveryPlanSummary | null; result: DeliveryResult | null; expandDiffs?: boolean }) => (
+const DeliveryPlanPanel = ({ plan, result: rawResult, expandDiffs = false }: { plan: DeliveryPlanSummary | null; result: DeliveryResult | null; expandDiffs?: boolean }) => {
+  const result=normalizeDeliverySnapshot(rawResult,plan?.id);
+  return (
   <div className="space-y-3">
     <PanelTitle icon={<ShieldAlert className="size-4" />} title="Delivery Plan" />
     {!plan ? (
@@ -287,7 +290,8 @@ const DeliveryPlanPanel = ({ plan, result, expandDiffs = false }: { plan: Delive
     )}
     {result ? <article className={`rounded-xl border p-3 text-xs ${result.status === "success" ? "border-emerald-300/25 text-emerald-100" : result.status === "partial" ? "border-amber-300/25 text-amber-100" : "border-rose-300/25 text-rose-100"}`}><p>Delivery {result.status}{result.reason ? `: ${result.reason}` : ""}{result.pull_request_url ? <a className="ml-2 underline" href={result.pull_request_url} target="_blank" rel="noreferrer">Open draft PR</a> : null}</p>{result.branch_name ? <p className="mt-2">Branch: {result.branch_name}{result.commit_sha ? ` / commit ${result.commit_sha.slice(0, 12)}` : ""}</p> : null}{result.expected_base_sha ? <p className="mt-2">Approved base {result.expected_base_sha.slice(0, 12)} · PR base {result.observed_pr_base_sha?.slice(0, 12) ?? "Unconfirmed"} · PR head {result.observed_pr_head_sha?.slice(0, 12) ?? "Unconfirmed"}</p> : null}{result.status === "partial" ? <p className="mt-2">Remote effects may exist. {result.branch_push_attempted && !result.branch_push_confirmed ? "Branch push was attempted but not confirmed. " : ""}Inspect before retrying.</p> : null}{result.ciVerification ? <p className={`mt-2 ${result.ciVerification.status === "passed" ? "text-emerald-300" : result.ciVerification.status === "failed" ? "text-rose-300" : "text-amber-200"}`}>GitHub Actions: {result.ciVerification.status} — {result.ciVerification.message ?? "Awaiting read-only verification."}</p> : null}{result.validation_results?.length ? <div className="mt-2 space-y-1"><p className="font-medium">Delivery validators</p>{result.validation_results.map((step) => <p key={step.step_id}>{step.status === "passed" ? "✓" : "•"} {step.summary}</p>)}</div> : null}</article> : null}
   </div>
-);
+  );
+};
 
 const ToolResultPanel = ({ result }: { result: ToolResult | null }) => (
   <div className="space-y-3">

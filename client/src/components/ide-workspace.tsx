@@ -13,12 +13,14 @@
 import { DiffViewer } from "@/components/diff-viewer";
 import { SourceReviewEditor } from "@/components/source-review-editor";
 import { getSessionGitDiff, getSessionGitStatus } from "@/lib/api";
+import { historicalDeliveryStatus, normalizeDeliverySnapshot } from "@/lib/delivery-contract";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/theme-provider";
 import type {
   ApprovalRequest,
   CIInvestigationSummary,
   DeliveryPlanSummary,
+  DeliveryResult,
 } from "@/types/agent.type";
 import type { SingleSessionResponse } from "@/types/session.type";
 import type { CandidateVerificationRun } from "@/types/incident.type";
@@ -900,7 +902,7 @@ function ReviewPanel({ file, draft, deliveryPlan, ci, stagedForCommit, reviewedF
   onDispatchCandidateVerification: () => void; candidateVerificationDispatchPending: boolean;
   onStage: () => void; onOpenAffectedFile: () => void; onSelectPlanFile: (path: string) => void; onDeliver: () => void; delivering: boolean;
   onRequestDeliveryApproval: () => void; requestApprovalPending: boolean;
-  deliveryResult?: { status: string; pull_request_url?: string; ciVerification?: { status: string; message?: string } } | null;
+  deliveryResult?: DeliveryResult | null;
 }) {
   const ideTheme = useIDETheme();
   const exactDiff = deliveryPlan.files.map((f) => f.unified_diff).join("\n");
@@ -919,6 +921,8 @@ function ReviewPanel({ file, draft, deliveryPlan, ci, stagedForCommit, reviewedF
   const passedValidation = (pendingApproval?.validation ?? []).filter((v) => v.status === "passed");
   const failedJob = ci?.failed_jobs[0];
   const candidateVerification = deliveryPlan.candidateVerification;
+  const displayDelivery=normalizeDeliverySnapshot(deliveryResult,deliveryPlan.id);
+  const displayStatus=historicalDeliveryStatus(displayDelivery?.status,displayDelivery?.receipt_metadata_bound);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b px-5 py-3" style={{ borderColor: "var(--ide-danger-border)", background: "var(--ide-danger-bg)" }}>
@@ -1041,18 +1045,18 @@ function ReviewPanel({ file, draft, deliveryPlan, ci, stagedForCommit, reviewedF
         </div>
       </div>
       <div className="shrink-0 border-t p-4" style={{ borderColor: "var(--ide-border)", background: "var(--ide-bg2)" }}>
-        {deliveryResult && (
-          <div className="mb-3 flex items-center gap-2 rounded border px-3 py-2 text-[12px]" style={{ borderColor: deliveryResult.status === "success" ? "var(--ide-success-border)" : "var(--ide-border)", background: deliveryResult.status === "success" ? "var(--ide-success-bg)" : "var(--ide-bg2)" }}>
-            <span style={{ color: deliveryResult.status === "success" ? "var(--ide-success-fg)" : "var(--ide-fg2)" }}>
-              {deliveryResult.status === "success" ? "✓" : "!"} Delivery {deliveryResult.status}.{" "}
-              {deliveryResult.pull_request_url
-                ? <a href={deliveryResult.pull_request_url} target="_blank" rel="noreferrer" className="underline">Open draft PR ↗</a>
-                : deliveryResult.status === "success" ? "Check the Commits & CI rail for the GitHub Actions result." : "Inspect the remote outcome before retrying."}
+        {displayDelivery && (
+          <div className="mb-3 flex items-center gap-2 rounded border px-3 py-2 text-[12px]" style={{ borderColor: displayStatus === "success" ? "var(--ide-success-border)" : "var(--ide-border)", background: displayStatus === "success" ? "var(--ide-success-bg)" : "var(--ide-bg2)" }}>
+            <span style={{ color: displayStatus === "success" ? "var(--ide-success-fg)" : "var(--ide-fg2)" }}>
+              {displayStatus === "success" ? "✓" : "!"} Delivery {displayStatus ?? "unconfirmed"}.{" "}
+              {displayDelivery.pull_request_url
+                ? <a href={displayDelivery.pull_request_url} target="_blank" rel="noreferrer" className="underline">Open draft PR ↗</a>
+                : displayStatus === "success" ? "Check the Commits & CI rail for the GitHub Actions result." : "Inspect the remote outcome before retrying."}
             </span>
-            {deliveryResult.ciVerification ? (
+            {displayDelivery.ciVerification ? (
               <span className="ml-auto text-right text-[11px]" style={{ color: "var(--ide-fg2)" }}>
-                GitHub Actions: {deliveryResult.ciVerification.status}
-                {deliveryResult.ciVerification.message ? ` — ${deliveryResult.ciVerification.message}` : ""}
+                GitHub Actions: {displayDelivery.ciVerification.status}
+                {displayDelivery.ciVerification.message ? ` — ${displayDelivery.ciVerification.message}` : ""}
               </span>
             ) : null}
           </div>
@@ -1330,7 +1334,8 @@ export function IDEWorkspace({
   }, [files, onSelectPath]);
 
   const slugId = data.session.slugId;
-  const deliveredSha = data.commandCenter?.deliveryResult?.commit_sha;
+  const confirmedDelivery = normalizeDeliverySnapshot(data.commandCenter?.deliveryResult,data.commandCenter?.deliveryPlan?.id);
+  const deliveredSha = confirmedDelivery?.receipt_metadata_bound === true && confirmedDelivery.status === "success" ? confirmedDelivery.commit_sha : undefined;
   const postPushCi = deliveredSha ? commits.find((c) => c.sha === deliveredSha)?.ci : undefined;
   const session = data.session;
   const branch = session.branchName ?? session.defaultBranch ?? "main";
