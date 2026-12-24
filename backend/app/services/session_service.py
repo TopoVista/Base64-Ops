@@ -43,6 +43,7 @@ from app.services.counterfactual_verification_service import CounterfactualVerif
 from app.services.delivery_service import DeliveryService, content_hash
 from app.services.evidence_service import EvidenceService
 from app.services.github_service import resolve_authorized_repository
+from app.services.patch_delivery_mode import require_patch_delivery
 from app.services.patch_engine import PatchEngine, PatchSafetyError
 from app.services.policy_authority_service import PolicyAuthorityService
 from app.services.rag_service import RagService
@@ -1316,6 +1317,7 @@ async def decide_approval(user_id: str, slug_id: str, approval_id: str, payload:
         )
         return {"approval": {**approval, "status": "reject"}, "message": serialize_doc(message)}
     if approval.get("deliveryPlanId") and approval.get("action_type") == "create_draft_pull_request":
+        require_patch_delivery()  # Keep an interrupted rollout approval pending.
         authorizing = await db.approvals.find_one_and_update(
             {"id": approval_id, "userId": user_id, "status": "pending"},
             {"$set": {"status": "authorizing", "decision": decision, "updatedAt": utc_now()}},
@@ -1448,6 +1450,7 @@ async def decide_approval(user_id: str, slug_id: str, approval_id: str, payload:
             "result": execution,
         }
     if approval.get("deliveryPlanId") and approval.get("action_type") == "dispatch_candidate_verification":
+        require_patch_delivery()  # Dispatch creates a real candidate ref and workflow run.
         plan = await db.delivery_plans.find_one(
             {"id": approval["deliveryPlanId"], "userId": user_id, "sessionId": session["_id"]}
         )

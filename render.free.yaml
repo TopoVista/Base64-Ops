@@ -42,6 +42,9 @@ services:
         value: "5000"
       - key: EXECUTION_MODE
         value: disabled
+      # Keep real approved patch actions paused throughout a paired rollout.
+      - key: PATCH_DELIVERY_MODE
+        value: read-only
       # Free Render cannot provide a reliable always-on queue worker. Keep
       # local indexing bounded and make CI observation read-only on demand.
       - key: INDEXING_MODE

@@ -262,6 +262,8 @@ class Settings(BaseSettings):
     # an isolated Docker runtime. It keeps static checks available but never
     # falls back to executing an untrusted repository on the API process.
     execution_mode: str = Field(default="docker-sandbox", alias="EXECUTION_MODE")
+    # Separate operational control for approved GitHub patch delivery and candidate dispatch.
+    patch_delivery_mode: str | None = Field(default=None, alias="PATCH_DELIVERY_MODE")
     validation_timeout_seconds: int = Field(default=120, alias="VALIDATION_TIMEOUT_SECONDS")
     validation_memory_mb: int = Field(default=1024, alias="VALIDATION_MEMORY_MB")
     validation_max_output_bytes: int = Field(default=100_000, alias="VALIDATION_MAX_OUTPUT_BYTES")

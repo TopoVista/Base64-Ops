@@ -29,6 +29,7 @@ from app.services.github_service import (
     normalize_github_repository_url,
     validate_github_app_installation_repository,
 )
+from app.services.patch_delivery_mode import require_patch_delivery
 from app.services.policy_authority_service import PolicyAuthorityService
 from app.services.redaction_service import RedactionService
 from app.utils.datetime import utc_now
@@ -358,6 +359,7 @@ class CandidateVerificationService:
         outcome; no delivery PR is created by this method.
         """
 
+        require_patch_delivery()
         await PolicyAuthorityService().assert_execution_authorized(approval=approval, plan=plan)
         arguments = approval.get("canonical_arguments") or {}
         installation_id = str(arguments.get("installation_id") or "")

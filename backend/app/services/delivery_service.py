@@ -19,6 +19,7 @@ from app.schemas.delivery import (
 )
 from app.services.assurance_ledger_service import AssuranceLedgerService
 from app.services.github_service import github_api
+from app.services.patch_delivery_mode import require_patch_delivery
 from app.services.policy_authority_service import PolicyAuthorityService
 from app.services.redaction_service import RedactionService
 from app.services.workspace_service import WorkspaceService
@@ -312,6 +313,7 @@ class DeliveryService:
         }
 
     async def execute(self, *, user_id: str, approval_id: str, repo_path: Path, repo_url: str) -> dict[str, Any]:
+        require_patch_delivery()
         db = get_db()
         approval = await db.approvals.find_one({"id": approval_id, "user_id": user_id})
         if not approval:

@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.core.config import get_settings
 from app.execution.docker_runtime import DockerSandboxRuntime
 from app.services.github_service import github_app_is_configured, github_incident_reporting_is_configured
+from app.services.patch_delivery_mode import patch_delivery_mode
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -33,7 +34,23 @@ async def get_system_capabilities() -> dict[str, Any]:
 
     app_verification_configured = github_app_is_configured()
     github_check_reporting_configured = github_incident_reporting_is_configured()
+    delivery_mode = patch_delivery_mode()
+    candidate_dispatch_enabled = app_verification_configured and delivery_mode == "enabled"
+    if delivery_mode != "enabled":
+        candidate_unavailable_reason = "Approved candidate verification dispatch is temporarily paused."
+    elif not app_verification_configured:
+        candidate_unavailable_reason = (
+            "Targeted candidate verification requires a configured GitHub App "
+            "and a reviewed repository-owned workflow."
+        )
+    else:
+        candidate_unavailable_reason = None
     return {
+        "patch_delivery": {
+            "mode": delivery_mode,
+            "enabled": delivery_mode == "enabled",
+            "scope": "approved_patch_delivery_and_candidate_verification",
+        },
         "github": {
             "actions_metadata": {
                 "implemented": True,
@@ -47,17 +64,12 @@ async def get_system_capabilities() -> dict[str, Any]:
             },
             "candidate_verification": {
                 "implemented": True,
-                "mode": "github_app_dispatch" if app_verification_configured else "static_only",
+                "mode": "github_app_dispatch" if candidate_dispatch_enabled else "static_only",
                 "configured": app_verification_configured,
                 # Accessibility is repository/installation-specific and is
                 # only proven when a tenant saves its reviewed workflow binding.
-                "accessible": None if app_verification_configured else False,
-                "unavailable_reason": None
-                if app_verification_configured
-                else (
-                    "Targeted candidate verification requires a configured GitHub App "
-                    "and a reviewed repository-owned workflow."
-                ),
+                "accessible": None if candidate_dispatch_enabled else False,
+                "unavailable_reason": candidate_unavailable_reason,
             },
             "incident_check_reporting": {
                 "implemented": True,
