@@ -387,9 +387,7 @@ class AgentGraph:
             pass  # Staleness check failure must never abort context loading
 
         staleness_detail = (
-            f"{len(changed_paths_for_staleness)} path(s) changed"
-            if changed_paths_for_staleness
-            else "SHA comparison"
+            f"{len(changed_paths_for_staleness)} path(s) changed" if changed_paths_for_staleness else "SHA comparison"
         )
         model_route = ModelRoutingService().resolve(state.get("repository_classification"))
 
@@ -513,14 +511,16 @@ class AgentGraph:
                     index_created = bool(result.get("indexed"))
                     await db.sessions.update_one(
                         {"_id": state["session_id"]},
-                        {"$set": {
-                            "indexStatus": "ready" if index_created else "empty",
-                            "indexError": (
-                                None if index_created else "Repository contains no supported indexable files."
-                            ),
-                            "indexTruncated": bool(result.get("truncated")),
-                            "indexedAt": utc_now(),
-                        }},
+                        {
+                            "$set": {
+                                "indexStatus": "ready" if index_created else "empty",
+                                "indexError": (
+                                    None if index_created else "Repository contains no supported indexable files."
+                                ),
+                                "indexTruncated": bool(result.get("truncated")),
+                                "indexedAt": utc_now(),
+                            }
+                        },
                     )
                 except Exception:
                     # Retrieval still has the bounded direct-file fallback below.
@@ -710,8 +710,7 @@ class AgentGraph:
                     "id": new_id("evt_"),
                     "label": "Repository index queued",
                     "detail": (
-                        "A background worker will build the reusable index; "
-                        "bounded direct evidence is available now."
+                        "A background worker will build the reusable index; bounded direct evidence is available now."
                     ),
                     "status": "partial",
                 }
@@ -946,6 +945,14 @@ class AgentGraph:
                 ],
             }
 
+        verified_head = await self.workspace.verified_ci_head(
+            state["user_id"],
+            state["repo_url"],
+            state.get("default_branch") or "main",
+            Path(state["repo_path"]),
+        )
+        if verified_head != state.get("repo_commit_sha"):
+            verified_head = None
         investigation_args = {
             "user_id": state["user_id"],
             "repository_id": state["repo_url"],
@@ -956,7 +963,7 @@ class AgentGraph:
                 "defaultBranch": state.get("default_branch"),
             },
             "graph_run_id": state["run_id"],
-            "current_head_sha": state.get("repo_commit_sha"),
+            "current_head_sha": verified_head,
             "repo_path": Path(state["repo_path"]),
         }
         if recorder and trace_id:
@@ -988,9 +995,19 @@ class AgentGraph:
         evidence_ids = context.evidence_ids + context.workflow_evidence_ids + context.changed_file_evidence_ids
         documents = []
         if evidence_ids:
-            documents = await get_db().evidence.find(
-                {"userId": state["user_id"], "id": {"$in": evidence_ids}}
-            ).to_list(len(evidence_ids))
+            documents = (
+                await get_db()
+                .evidence.find(
+                    {
+                        "userId": state["user_id"],
+                        "sessionId": state["session_id"],
+                        "runId": state["run_id"],
+                        "repositoryId": state["repo_url"],
+                        "id": {"$in": evidence_ids},
+                    }
+                )
+                .to_list(len(evidence_ids))
+            )
         ordered = {document["id"]: document for document in documents}
         ci_evidence = [ordered[evidence_id] for evidence_id in evidence_ids if evidence_id in ordered]
         ci_sources = [
@@ -1081,20 +1098,90 @@ class AgentGraph:
                         f"{len(evidence_ids)} evidence item(s)."
                     ),
                     "status": "completed" if not context.incomplete else "partial",
-                }
+                },
             ],
         }
 
     async def _generate_delivery(self, state: AgentState) -> AgentState:
         settings = get_settings()
-        applicability = (state.get("ci_context") or {}).get("applicability")
-        if applicability in {"historical_fixed", "historical_needs_verification"}:
+        ci_context = state.get("ci_context") or {}
+        applicability = ci_context.get("applicability")
+        ci_request = bool(ci_context) or bool((state.get("ci_request_intent") or {}).get("is_ci_investigation"))
+        if not ci_request and state.get("prompt"):
+            ci_request = extract_ci_request_intent(state["prompt"]).is_ci_investigation
+        records = {
+            item.get("id"): item
+            for item in state.get("evidence", [])
+            if item.get("userId") == state.get("user_id")
+            and item.get("sessionId") == state.get("session_id")
+            and item.get("runId") == state.get("run_id")
+            and item.get("repositoryId") == state.get("repo_url")
+        }
+        log_ids = ci_context.get("evidence_ids", [])
+        workflow_ids = ci_context.get("workflow_evidence_ids", [])
+        failed_sha, current_sha = ci_context.get("head_sha"), ci_context.get("current_head_sha")
+        action_run = ci_context.get("run_id")
+        failed_jobs = {job.get("id") for job in ci_context.get("failed_jobs", []) if isinstance(job, dict)}
+
+        def valid_log(record):
+            meta = record.get("metadata", {})
+            return (
+                record.get("sourceType") == "ci_log"
+                and isinstance(record.get("excerpt"), str)
+                and bool(record["excerpt"].strip())
+                and record.get("commitSha") == failed_sha
+                and meta.get("workflow_run_id") == action_run
+                and meta.get("job_id") in failed_jobs
+                and meta.get("head_sha") == failed_sha
+                and not meta.get("truncated")
+            )
+
+        def workflow_at(sha, status):
+            return any(
+                item.get("sourceType") == "repo_file"
+                and item.get("commitSha") == sha
+                and item.get("path") == ci_context.get("workflow_path")
+                and item.get("metadata", {}).get("state") == status
+                and item.get("metadata", {}).get("workflow_run_id") == action_run
+                and item.get("metadata", {}).get("head_sha") == sha
+                for item in (records.get(i, {}) for i in workflow_ids)
+            )
+
+        authoritative_current = (
+            applicability == "current"
+            and action_run
+            and failed_sha
+            and current_sha
+            and all(state.get(k) for k in ("user_id", "session_id", "run_id", "repo_url"))
+            and failed_jobs
+            and log_ids
+            and workflow_ids
+            and not ci_context.get("incomplete")
+            and set(log_ids + workflow_ids).issubset(state.get("ci_evidence_ids", []))
+            and all(valid_log(records.get(i, {})) for i in log_ids)
+            and workflow_at(failed_sha, "failed_run")
+            and (failed_sha == current_sha or workflow_at(current_sha, "current"))
+            and state.get("ci_run_id") == action_run
+            and state.get("current_head_sha") == current_sha
+            and state.get("failed_run_sha") == failed_sha
+        )
+        if ci_request and authoritative_current:
+            if not state.get("repo_path") or (
+                await self.workspace.verified_ci_head(
+                    state["user_id"],
+                    state["repo_url"],
+                    state.get("default_branch") or "main",
+                    Path(state["repo_path"]),
+                )
+                != current_sha
+            ):
+                authoritative_current = False
+        if ci_request and not authoritative_current:
             summary = (
                 "The selected CI failure appears fixed on the current revision; no duplicate patch was created."
                 if applicability == "historical_fixed"
                 else (
-                    "Current applicability could not be verified; "
-                    "no remediation was prepared from historical evidence."
+                    "Current applicability could not be verified; no remediation was prepared from historical evidence."
                 )
             )
             detail = (
@@ -1405,6 +1492,26 @@ class AgentGraph:
             from app.schemas.delivery import DeliveryPlan
 
             plan = DeliveryPlan.model_validate(state["delivery_plan"])
+            if (
+                state.get("ci_context")
+                and await self.workspace.verified_ci_head(
+                    state["user_id"], plan.repository_id, plan.base_branch, Path(state["repo_path"])
+                )
+                != plan.base_sha
+            ):
+                return Command(
+                    goto="respond",
+                    update={
+                        "action": {
+                            "name": "answer_with_rag",
+                            "args": {},
+                            "risk": "safe",
+                            "summary": "Remote base changed or could not be verified; regenerate the proposal.",
+                        },
+                        "delivery_plan": None,
+                        "approval_id": None,
+                    },
+                )
             approval = await self.delivery.create_approval(plan)
             payload = {
                 "id": approval["id"],

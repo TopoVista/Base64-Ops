@@ -254,7 +254,8 @@ class AssuranceLedgerService:
                 "incomplete": bool(context.get("incomplete")),
                 "limitations": sorted(str(item) for item in context.get("limitations", []) if isinstance(item, str)),
                 "evidence": evidence,
-                "reproductionInputs": context.get("capsule_inputs") or {
+                "reproductionInputs": context.get("capsule_inputs")
+                or {
                     "reproducibility": "impossible",
                     "inputs": [],
                     "runnerLabels": [],
@@ -333,6 +334,12 @@ class AssuranceLedgerService:
                 "branchName": result.branch_name,
                 "commitSha": result.commit_sha,
                 "pullRequestNumber": result.pull_request_number,
+                "expectedBaseSha": result.expected_base_sha,
+                "observedPrBaseSha": result.observed_pr_base_sha,
+                "observedPrHeadSha": result.observed_pr_head_sha,
+                "branchPushAttempted": result.branch_push_attempted,
+                "branchPushConfirmed": result.branch_push_confirmed,
+                "prRequestAttempted": result.pr_request_attempted,
                 "validation": [
                     {
                         "stepId": item.step_id,

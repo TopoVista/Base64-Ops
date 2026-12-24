@@ -1042,12 +1042,12 @@ function ReviewPanel({ file, draft, deliveryPlan, ci, stagedForCommit, reviewedF
       </div>
       <div className="shrink-0 border-t p-4" style={{ borderColor: "var(--ide-border)", background: "var(--ide-bg2)" }}>
         {deliveryResult && (
-          <div className="mb-3 flex items-center gap-2 rounded border px-3 py-2 text-[12px]" style={{ borderColor: "var(--ide-success-border)", background: "var(--ide-success-bg)" }}>
-            <span style={{ color: "var(--ide-success-fg)" }}>
-              ✓ Delivery {deliveryResult.status}.{" "}
+          <div className="mb-3 flex items-center gap-2 rounded border px-3 py-2 text-[12px]" style={{ borderColor: deliveryResult.status === "success" ? "var(--ide-success-border)" : "var(--ide-border)", background: deliveryResult.status === "success" ? "var(--ide-success-bg)" : "var(--ide-bg2)" }}>
+            <span style={{ color: deliveryResult.status === "success" ? "var(--ide-success-fg)" : "var(--ide-fg2)" }}>
+              {deliveryResult.status === "success" ? "✓" : "!"} Delivery {deliveryResult.status}.{" "}
               {deliveryResult.pull_request_url
                 ? <a href={deliveryResult.pull_request_url} target="_blank" rel="noreferrer" className="underline">Open draft PR ↗</a>
-                : "Check the Commits & CI rail for the GitHub Actions result."}
+                : deliveryResult.status === "success" ? "Check the Commits & CI rail for the GitHub Actions result." : "Inspect the remote outcome before retrying."}
             </span>
             {deliveryResult.ciVerification ? (
               <span className="ml-auto text-right text-[11px]" style={{ color: "var(--ide-fg2)" }}>

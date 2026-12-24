@@ -36,6 +36,7 @@ class WorkflowRunSummary(BaseModel):
     workflow_name: str | None = None
     workflow_path: str | None = None
     event: str | None = None
+    head_repository_full_name: str | None = None
     branch: str | None = None
     head_sha: str
     status: str | None = None
@@ -128,9 +129,21 @@ class CIInvestigationContext(BaseModel):
 _SIGNAL = re.compile(
     "|".join(
         [
-            "ERROR", "FAILED", "FAILURE", "Exception", "Traceback", "exit code",
-            "npm ERR!", "ImportError", "TypeError", "SyntaxError", "command not found",
-            "No such file", "permission denied", "connection refused", "timeout",
+            "ERROR",
+            "FAILED",
+            "FAILURE",
+            "Exception",
+            "Traceback",
+            "exit code",
+            "npm ERR!",
+            "ImportError",
+            "TypeError",
+            "SyntaxError",
+            "command not found",
+            "No such file",
+            "permission denied",
+            "connection refused",
+            "timeout",
         ]
     ),
     re.I,
@@ -157,11 +170,13 @@ _CATEGORY_RULES = (
 def extract_failure_excerpts(*, text: str, run_id: int, job: WorkflowJobSummary, truncated: bool) -> list[CILogExcerpt]:
     """Extract redacted, high-signal windows. A match is never root-cause proof."""
     settings = get_settings()
+    # A transport-truncated last line may contain an otherwise unknown secret
+    # fragment. Discard it rather than persisting incomplete unclassified data.
+    if truncated and not text.endswith(("\n", "\r")):
+        text = text.rsplit("\n", 1)[0] if "\n" in text else ""
     lines = RedactionService().redact(text).splitlines()
     excerpts: list[CILogExcerpt] = []
-    candidates = [
-        (index, _failure_signal_score(line)) for index, line in enumerate(lines) if _SIGNAL.search(line)
-    ]
+    candidates = [(index, _failure_signal_score(line)) for index, line in enumerate(lines) if _SIGNAL.search(line)]
     # A long pytest log can contain many generic "FAILED"/"ERROR" markers.
     # Prefer the concrete exception, compiler error, failed test identifier or
     # command exit that explains the symptom, while retaining bounded context.
@@ -174,7 +189,11 @@ def extract_failure_excerpts(*, text: str, run_id: int, job: WorkflowJobSummary,
             break
     for index in sorted(selected):
         start, end = max(0, index - 5), min(len(lines), index + 20)
-        value = "\n".join(lines[start:end])[: settings.ci_log_max_excerpt_bytes]
+        raw_value = "\n".join(lines[start:end]).encode("utf-8")
+        limit = max(0, settings.ci_log_max_excerpt_bytes)
+        value = raw_value[:limit].decode("utf-8", errors="ignore")
+        if not value:
+            continue
         categories = [category for pattern, category in _CATEGORY_RULES if re.search(pattern, value, re.I)]
         excerpts.append(
             CILogExcerpt(
@@ -183,8 +202,8 @@ def extract_failure_excerpts(*, text: str, run_id: int, job: WorkflowJobSummary,
                 job_name=job.name,
                 excerpt=value,
                 line_start=start + 1,
-                line_end=end,
-                truncated=truncated or len(value.encode()) >= settings.ci_log_max_excerpt_bytes,
+                line_end=min(end, start + len(value.splitlines())),
+                truncated=truncated or len(raw_value) > limit,
                 categories=categories or [CIFailureCategory.UNKNOWN],
                 failed_test_identifiers=_failed_test_identifiers(value),
             )
@@ -208,10 +227,20 @@ def _failed_test_identifiers(value: str) -> list[str]:
 def _failure_signal_score(line: str) -> int:
     """Rank diagnostic specificity without assigning blame or executing text."""
     lowered = line.lower()
-    if any(token in lowered for token in (
-        "traceback", "modulenotfounderror", "importerror", "assertionerror", "syntaxerror",
-        "typeerror", "enoent", "no such file", "cannot find module",
-    )):
+    if any(
+        token in lowered
+        for token in (
+            "traceback",
+            "modulenotfounderror",
+            "importerror",
+            "assertionerror",
+            "syntaxerror",
+            "typeerror",
+            "enoent",
+            "no such file",
+            "cannot find module",
+        )
+    ):
         return 100
     if re.search(r"\bts\d{4}\b", lowered):
         return 100
@@ -255,9 +284,7 @@ class GitHubActionsAdapter:
         data = await github_api(user_id, "GET", f"/repos/{repo}/actions/runs/{run_id}")
         return self._run(data, repository_id) if data else None
 
-    async def resolve_workflow_path(
-        self, *, user_id: str, repository_id: str, run: WorkflowRunSummary
-    ) -> str | None:
+    async def resolve_workflow_path(self, *, user_id: str, repository_id: str, run: WorkflowRunSummary) -> str | None:
         """Resolve a run's workflow path only when GitHub metadata identifies it unambiguously."""
         if run.workflow_path:
             return run.workflow_path
@@ -331,6 +358,7 @@ class GitHubActionsAdapter:
             workflow_name=data.get("name"),
             workflow_path=data.get("path"),
             event=data.get("event"),
+            head_repository_full_name=(data.get("head_repository") or {}).get("full_name"),
             branch=data.get("head_branch"),
             head_sha=data.get("head_sha", ""),
             status=data.get("status"),

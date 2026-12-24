@@ -1223,10 +1223,13 @@ async def request_delivery_approval(user_id: str, slug_id: str, plan_id: str) ->
     previous_delivery = await db.delivery_results.find_one(
         {"user_id": user_id, "delivery_plan_id": plan_id}, sort=[("created_at", -1)]
     )
-    if previous_delivery and previous_delivery.get("status") == "success":
+    if previous_delivery and previous_delivery.get("status") in {"success", "partial"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This exact plan has already been delivered. Generate a new proposal for another change.",
+            detail=(
+                "This exact plan has completed or may have remote effects. "
+                "Inspect the result before generating a new proposal."
+            ),
         )
 
     workspace_service = WorkspaceService()
@@ -1335,6 +1338,22 @@ async def decide_approval(user_id: str, slug_id: str, approval_id: str, payload:
                 },
             )
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Delivery plan is no longer available")
+        typed_plan = DeliveryPlan.model_validate(plan)
+        current_remote = await WorkspaceService().remote_branch_head(
+            user_id, typed_plan.repository_id, typed_plan.base_branch
+        )
+        if current_remote != typed_plan.base_sha:
+            await db.approvals.update_one(
+                {"id": approval_id, "user_id": user_id, "status": "authorizing"},
+                {
+                    "$set": {
+                        "status": "invalidated",
+                        "invalidationReason": "Remote base unavailable or changed",
+                        "updatedAt": utc_now(),
+                    }
+                },
+            )
+            raise HTTPException(status_code=409, detail="Remote base changed or is unavailable. Regenerate proposal.")
         try:
             policy_decision = await PolicyAuthorityService().authorize_approval(
                 approval=authorizing, plan=DeliveryPlan.model_validate(plan), approver_id=str(user_id)
@@ -1741,6 +1760,9 @@ async def refresh_latest_ci(user_id: str, slug_id: str) -> dict:
         }
 
     graph_run_id = new_id("run_")
+    verified_head = await workspace.verified_ci_head(
+        user_id, session["repoUrl"], session.get("defaultBranch") or "main", repo_path
+    )
     context = await CIInvestigationService(workspace=workspace).investigate_actions_run(
         user_id=user_id,
         repository_id=session["repoUrl"],
@@ -1751,11 +1773,19 @@ async def refresh_latest_ci(user_id: str, slug_id: str) -> dict:
             "defaultBranch": session.get("defaultBranch"),
         },
         graph_run_id=graph_run_id,
-        current_head_sha=workspace.head_commit(repo_path),
+        current_head_sha=verified_head,
         repo_path=repo_path,
     )
     evidence_ids = context.evidence_ids + context.workflow_evidence_ids + context.changed_file_evidence_ids
-    evidence = await db.evidence.find({"id": {"$in": evidence_ids}}).to_list(len(evidence_ids) or 1)
+    evidence = await db.evidence.find(
+        {
+            "userId": user_id,
+            "sessionId": session["_id"],
+            "runId": graph_run_id,
+            "repositoryId": session["repoUrl"],
+            "id": {"$in": evidence_ids},
+        }
+    ).to_list(len(evidence_ids) or 1)
     repository_map = workspace.repository_map(repo_path)
     timeline = [
         {
@@ -1776,7 +1806,7 @@ async def refresh_latest_ci(user_id: str, slug_id: str) -> dict:
                 "repository": {
                     "name": repo_name,
                     "branch": session.get("defaultBranch") or "main",
-                    "commit_sha": workspace.head_commit(repo_path),
+                    "commit_sha": verified_head,
                     "file_count": repository_map["fileCount"],
                     "ci_files": repository_map["ci"],
                     "manifests": repository_map["manifests"],
@@ -2007,6 +2037,12 @@ def _public_delivery_result(delivery: dict[str, Any] | None) -> dict[str, Any] |
         "commit_sha": _safe_replay_text(value.get("commit_sha")),
         "pull_request_number": _safe_replay_int(value.get("pull_request_number")),
         "pull_request_url": _safe_replay_text(value.get("pull_request_url")),
+        "expected_base_sha": _safe_replay_text(value.get("expected_base_sha")),
+        "observed_pr_base_sha": _safe_replay_text(value.get("observed_pr_base_sha")),
+        "observed_pr_head_sha": _safe_replay_text(value.get("observed_pr_head_sha")),
+        "branch_push_attempted": value.get("branch_push_attempted"),
+        "branch_push_confirmed": value.get("branch_push_confirmed"),
+        "pr_request_attempted": value.get("pr_request_attempted"),
         "validation_results": validation,
         "created_at": _safe_replay_text(value.get("created_at")),
     }

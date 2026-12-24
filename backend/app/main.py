@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pymongo.errors import PyMongoError
+from pymongo.errors import ConnectionFailure
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import ensure_user_indexes
@@ -17,7 +17,15 @@ from app.billing.usage_service import UsageService
 from app.core.access_logging import configure_access_log_redaction
 from app.core.config import get_settings
 from app.core.rate_limit import InMemoryRateLimitStore, RedisRateLimitStore
-from app.db.mongo import MongoUnavailableError, close_mongo, connect_mongo, get_db, mongo_is_connected, ping_mongo
+from app.db.mongo import (
+    MongoUnavailableError,
+    close_mongo,
+    connect_mongo,
+    get_db,
+    index_setup,
+    mongo_is_connected,
+    ping_mongo,
+)
 from app.intelligence.graph.store import EngineeringGraphStore
 from app.intelligence.impact.store import ChangeImpactStore
 from app.services.assurance_ledger_service import AssuranceLedgerService
@@ -68,62 +76,55 @@ async def _ensure_database_indexes() -> None:
     await ensure_user_indexes()
 
 
-async def _retry_mongo_connection() -> None:
-    """Recover from a transient Atlas/DNS/TLS startup failure without restart."""
-    interval = max(5, get_settings().mongo_reconnect_interval_seconds)
-    while not mongo_is_connected():
-        await asyncio.sleep(interval)
-        try:
-            await connect_mongo()
-            await _ensure_database_indexes()
-            logger.info("MongoDB connection recovered after startup degradation")
-            return
-        except Exception as exc:  # Safe server log only; never expose provider details to clients.
-            # A reachable database without required unique/TTL indexes is not
-            # safe for quota, idempotency, or one-time OAuth guarantees.
-            # Close it so database-backed routes remain fail-closed and the
-            # next loop attempts both connection and index setup again.
-            if mongo_is_connected():
-                await close_mongo()
-            logger.warning("MongoDB reconnect attempt failed: %s", type(exc).__name__)
+async def _initialize_mongo() -> None:
+    with index_setup():
+        await connect_mongo()
+        await _ensure_database_indexes()
+
+
+def _retry_delay(interval: int, failures: int) -> int:
+    return min(300, interval * 2 ** min(failures, 6))
 
 
 async def _maintain_mongo_connection() -> None:
-    """Continuously recover Atlas after startup as well as during startup.
+    """Recover readiness using one bounded task and exponential outage backoff.
 
-    Motor's client object can remain allocated after Atlas has become
-    unreachable. Treat the failed ping as an unavailable dependency, rebuild
-    the bounded pool, and re-install every correctness-critical index before
-    readiness can recover.
+    Existing internal liveness supervision only; no external requests intended
+    to keep a free host awake.
     """
-
     interval = max(5, get_settings().mongo_reconnect_interval_seconds)
+    failures = 0
     while True:
-        await asyncio.sleep(interval)
+        await asyncio.sleep(_retry_delay(interval, failures))
         if mongo_is_connected() and await ping_mongo():
+            failures = 0
             continue
         try:
-            await connect_mongo()
-            await _ensure_database_indexes()
+            await _initialize_mongo()
+            if not mongo_is_connected():
+                raise MongoUnavailableError("Database readiness unavailable")
+            failures = 0
             logger.info("MongoDB connection recovered")
-        except Exception as exc:  # Keep only the exception type in server logs.
-            if mongo_is_connected():
-                await close_mongo()
-            logger.warning("MongoDB connection maintenance failed: %s", type(exc).__name__)
+        except Exception as exc:
+            await close_mongo()
+            failures = min(failures + 1, 6)
+            logger.warning(
+                "MongoDB recovery failed (%s); next attempt in %ss",
+                type(exc).__name__,
+                _retry_delay(interval, failures),
+            )
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     reconnect_task: asyncio.Task[None] | None = None
     try:
-        await connect_mongo()
-        await _ensure_database_indexes()
+        await _initialize_mongo()
     except Exception as exc:  # Database-backed routes fail closed via get_db().
         # ``connect_mongo`` may succeed while an index setup fails (for
         # example during a migration). Do not accept tenant traffic until the
         # correctness-critical indexes are present.
-        if mongo_is_connected():
-            await close_mongo()
+        await close_mongo()
         # A transient database outage must not make health checks or the API
         # process disappear. Do not include the provider message here: it may
         # contain connection metadata.
@@ -260,20 +261,26 @@ app.include_router(memory.router, prefix="/api/memory", tags=["memory"])
 app.include_router(billing.router, prefix="/api/billing", tags=["billing"])
 
 
+@app.exception_handler(MongoUnavailableError)
+@app.exception_handler(ConnectionFailure)
 @app.exception_handler(Exception)
 async def app_exception_handler(_request, exc: Exception) -> JSONResponse:
-    if isinstance(exc, (MongoUnavailableError, PyMongoError)):
-        if isinstance(exc, PyMongoError):
+    if isinstance(exc, (MongoUnavailableError, ConnectionFailure)):
+        if isinstance(exc, ConnectionFailure):
             # A request discovered a post-startup socket failure before the
             # maintenance tick did. Drop the stale client immediately; the
             # lifecycle task will reconnect and restore indexes.
             await close_mongo()
         return JSONResponse(
             status_code=503,
+            headers={
+                "Retry-After": str(max(5, get_settings().mongo_reconnect_interval_seconds)),
+                "Cache-Control": "no-store",
+            },
             content={
                 "message": (
                     "Base64 Ops is temporarily unable to reach its database. "
-                    "Your saved sessions are safe; retry once Atlas connectivity is restored."
+                    "No result was confirmed; verify the operation state before retrying."
                 ),
                 "errorCode": "DATABASE_UNAVAILABLE",
             },

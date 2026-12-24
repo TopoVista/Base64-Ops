@@ -22,7 +22,7 @@ async def test_lifespan_keeps_api_available_when_mongo_is_unavailable(monkeypatc
     async with main.lifespan(main.app):
         calls.append("started")
 
-    assert calls == ["started", "closed"]
+    assert calls == ["closed", "started", "closed"]
 
 
 async def test_lifespan_fails_closed_if_required_database_indexes_cannot_be_created(monkeypatch) -> None:
@@ -64,7 +64,7 @@ async def test_database_outage_returns_a_safe_retryable_response() -> None:
     response = await main.app_exception_handler(None, MongoUnavailableError())
 
     assert response.status_code == 503
-    assert b"saved sessions are safe" in response.body
+    assert b"No result was confirmed" in response.body
     assert b"MONGO_URI" not in response.body
 
 
@@ -130,12 +130,8 @@ def test_ci_auto_refresh_interval_is_deterministic() -> None:
     assert ci_refresh_due(None)
     assert not ci_refresh_due(datetime.now(UTC))
     assert ci_refresh_due(datetime.now(UTC) - timedelta(minutes=2))
-    assert not ci_refresh_due(
-        datetime.now(UTC) - timedelta(seconds=10), interval=timedelta(seconds=60)
-    )
-    assert ci_refresh_due(
-        datetime.now(UTC) - timedelta(seconds=61), interval=timedelta(seconds=60)
-    )
+    assert not ci_refresh_due(datetime.now(UTC) - timedelta(seconds=10), interval=timedelta(seconds=60))
+    assert ci_refresh_due(datetime.now(UTC) - timedelta(seconds=61), interval=timedelta(seconds=60))
 
 
 def test_cors_does_not_allow_ambient_browser_credentials() -> None:
@@ -143,3 +139,37 @@ def test_cors_does_not_allow_ambient_browser_credentials() -> None:
 
     assert cors.kwargs["allow_credentials"] is False
     assert "PUT" in cors.kwargs["allow_methods"]
+
+
+async def test_real_auth_route_outage_is_retryable_without_asgi_escape(monkeypatch):
+    import httpx
+
+    from app.api.deps import get_current_user
+    from app.api.routes import auth
+
+    async def fake_authenticated():
+        return {"_id": "synthetic"}
+
+    def unavailable():
+        raise MongoUnavailableError("synthetic private details")
+
+    app = main.app
+    app.dependency_overrides[get_current_user] = fake_authenticated
+    monkeypatch.setattr(auth, "get_db", unavailable)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=True),
+            base_url="http://localhost",
+        ) as client:
+            response = await client.get("/api/auth/me")
+        assert response.status_code == 503
+        assert response.json()["errorCode"] == "DATABASE_UNAVAILABLE"
+        assert "synthetic private" not in response.text
+        assert response.headers["Retry-After"]
+        assert response.headers["Cache-Control"] == "no-store"
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_reconnect_backoff_bounded():
+    assert [main._retry_delay(10, n) for n in range(8)] == [10, 20, 40, 80, 160, 300, 300, 300]

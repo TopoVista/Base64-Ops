@@ -37,9 +37,9 @@ const steps = [
       "Applying changes updates only this local review draft. GitHub is untouched.",
   },
   {
-    title: "Delivery verified",
+    title: "Delivery simulated",
     caption:
-      "An approval-bound branch and draft PR are created, then Actions remains the final verifier.",
+      "The fixture previews what approval-bound delivery would look like. No branch, PR or CI run is created.",
   },
 ] as const;
 
@@ -143,24 +143,30 @@ function ExactDiff() {
 }
 
 export default function DemoPage() {
+  const [scenario, setScenario] = useState<"current" | "fixed" | "unknown">("current");
   const [active, setActive] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [commitMessage, setCommitMessage] = useState(
     "fix(ci): run frontend workflow from client",
   );
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || scenario !== "current") return;
     const timer = window.setInterval(
       () => setActive((current) => (current + 1) % steps.length),
       4_600,
     );
     return () => window.clearInterval(timer);
-  }, [playing]);
+  }, [playing, scenario]);
   const select = (index: number) => {
     setPlaying(false);
     setActive(index);
   };
   const current = steps[active];
+  const switchScenario = (next: typeof scenario) => {
+    setScenario(next);
+    setPlaying(false);
+    setActive(0);
+  };
 
   return (
     <main className="min-h-dvh bg-[#090d16] px-3 py-4 text-slate-100 sm:px-6 sm:py-7">
@@ -172,13 +178,14 @@ export default function DemoPage() {
               Playground
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Click through a complete evidence → diff → approval → delivery
+              Click through a evidence → diff → approval → simulated delivery
               loop. This is a deterministic fixture: it never reads GitHub or
               changes a repository.
             </p>
           </div>
           <button
             type="button"
+            disabled={scenario !== "current"}
             onClick={() => setPlaying((value) => !value)}
             className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium hover:border-cyan-300/70"
           >
@@ -192,6 +199,7 @@ export default function DemoPage() {
           <button
             type="button"
             onClick={() => {
+              setScenario("current");
               setActive(0);
               setPlaying(true);
             }}
@@ -200,6 +208,51 @@ export default function DemoPage() {
             <RotateCcw className="size-3.5" /> Replay
           </button>
         </header>
+        <div className="mb-4 rounded-xl border border-slate-700 bg-slate-900/70 p-3">
+          <p className="mb-2 text-xs font-semibold text-slate-200">Choose an incident fixture</p>
+          <div className="grid gap-2 sm:grid-cols-3" aria-label="Incident scenario">
+            {([
+              ["current", "Still failing", "Current HEAD still uses ./server."],
+              ["fixed", "Historical path fixed", "Current HEAD uses ./client and has package.json."],
+              ["unknown", "Not enough evidence", "Current workflow or manifest proof is unavailable."],
+            ] as const).map(([key, title, description]) => (
+              <button key={key} type="button" aria-pressed={scenario === key}
+                onClick={() => switchScenario(key)}
+                className={`rounded-lg border p-3 text-left focus-visible:outline focus-visible:outline-cyan-300 ${scenario === key ? "border-cyan-400 bg-cyan-400/10" : "border-slate-700 bg-slate-950/60 hover:border-slate-500"}`}>
+                <span className="block text-sm font-semibold">{title}</span>
+                <span className="mt-1 block text-xs text-slate-300">{description}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {scenario !== "current" ? (
+          <section className="rounded-xl border border-slate-700 bg-slate-900 p-5 sm:p-8" aria-live="polite">
+            <p className={`text-xs font-bold tracking-wider ${scenario === "fixed" ? "text-emerald-300" : "text-amber-200"}`}>
+              {scenario === "fixed" ? "HISTORICAL_FIXED · PATH CONDITION ONLY" : "HISTORICAL_NEEDS_VERIFICATION"}
+            </p>
+            <h1 className="mt-2 text-2xl font-semibold">{scenario === "fixed" ? "Stop: the historical path is already repaired" : "Stop: current applicability is unknown"}</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
+              The old failed revision points to ./server. {scenario === "fixed" ? "The current fixture points to ./client and contains a tracked package.json. This resolves the path condition, not proof the whole CI workflow passes." : "Without a verified current workflow and manifest, the system cannot know whether the incident remains applicable."}
+            </p>
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <article className="rounded border border-slate-700 bg-slate-950 p-4">
+                <h2 className="text-sm font-semibold text-slate-200">Failed revision · abc1234</h2>
+                <p className="mt-2 font-mono text-xs">working-directory: ./server</p>
+                <p className="mt-1 text-xs text-rose-300">ENOENT: server/package.json</p>
+              </article>
+              <article className="rounded border border-slate-700 bg-slate-950 p-4">
+                <h2 className="text-sm font-semibold text-slate-200">Current revision · {scenario === "fixed" ? "def5678" : "unavailable"}</h2>
+                <p className="mt-2 font-mono text-xs">{scenario === "fixed" ? "working-directory: ./client" : "working-directory: unknown"}</p>
+                <p className={`mt-1 text-xs ${scenario === "fixed" ? "text-emerald-300" : "text-amber-200"}`}>{scenario === "fixed" ? "Tracked client/package.json present" : "Current manifest proof: not available"}</p>
+              </article>
+            </div>
+            <p className="mt-5 rounded-lg border border-slate-600 bg-slate-950 p-4 text-sm font-semibold">
+              No patch prepared · no approval created · no draft PR · no CI run.
+            </p>
+            <p className="mt-3 text-xs text-slate-400">Illustrative local fixture only; no GitHub or model calls were made.</p>
+            <button type="button" onClick={() => switchScenario("current")} className="mt-5 rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950">Compare still-failing scenario</button>
+          </section>
+        ) : <>
         <Stepper active={active} onSelect={select} />
         <div
           className="mt-4 rounded-xl border border-cyan-400/20 bg-cyan-400/[0.06] px-4 py-3 text-sm text-slate-200"
@@ -372,7 +425,7 @@ export default function DemoPage() {
                     </div>
                     <div className="rounded border border-emerald-400/25 bg-emerald-400/5 p-3">
                       <p className="font-semibold text-emerald-200">
-                        Why this is expected to pass
+                        Why this addresses the path condition
                       </p>
                       <p className="mt-1 leading-5 text-slate-300">
                         The replacement matches the package path verified at the
@@ -385,7 +438,7 @@ export default function DemoPage() {
                     onClick={() => select(3)}
                     className="mt-5 inline-flex items-center gap-2 rounded bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-300"
                   >
-                    <CheckCircle2 className="size-4" /> Apply reviewed change
+                    <CheckCircle2 className="size-4" /> Stage fixture change
                   </button>
                 </div>
               ) : (
@@ -416,13 +469,13 @@ export default function DemoPage() {
                           onClick={() => select(4)}
                           className="mt-5 inline-flex items-center gap-2 rounded bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300"
                         >
-                          <GitPullRequest className="size-4" /> Push approved
-                          repair
+                          <GitPullRequest className="size-4" /> Simulate approved
+                          delivery
                         </button>
                       ) : (
                         <span className="mt-5 inline-flex items-center gap-2 rounded border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-xs font-semibold text-emerald-200">
-                          <CheckCircle2 className="size-4" /> Draft PR created ·
-                          CI queued
+                          <CheckCircle2 className="size-4" /> Simulation complete ·
+                          no PR or CI created
                         </span>
                       )}
                     </div>
@@ -481,6 +534,7 @@ export default function DemoPage() {
             </aside>
           </div>
         </section>
+        </>}
       </section>
     </main>
   );

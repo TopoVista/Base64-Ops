@@ -96,9 +96,7 @@ def test_incident_dispatch_retries_an_ungrouped_collected_record() -> None:
     """A transient grouping failure must not turn a collected incident terminal."""
 
     assert not incident_dispatch_is_complete({"status": "evidence_collected"})
-    assert incident_dispatch_is_complete(
-        {"status": "evidence_collected", "groupKey": "igr_123"}
-    )
+    assert incident_dispatch_is_complete({"status": "evidence_collected", "groupKey": "igr_123"})
     assert incident_dispatch_is_complete({"status": "grouped"})
     assert incident_dispatch_is_complete({"status": "ignored"})
     assert not incident_dispatch_is_complete({"status": "failed"})
@@ -106,12 +104,15 @@ def test_incident_dispatch_retries_an_ungrouped_collected_record() -> None:
 
 def test_flaky_signal_requires_a_test_identity_and_mixed_same_sha_history() -> None:
     assert _flaky_signal(_context(history=SimpleNamespace(assessment="mixed_outcomes_same_sha"))) is None
-    assert _flaky_signal(
-        _context(
-            history=SimpleNamespace(assessment="mixed_outcomes_same_sha"),
-            failed_test_identifiers=["tests/test_login.py::test_login"],
+    assert (
+        _flaky_signal(
+            _context(
+                history=SimpleNamespace(assessment="mixed_outcomes_same_sha"),
+                failed_test_identifiers=["tests/test_login.py::test_login"],
+            )
         )
-    ) == "suspected"
+        == "suspected"
+    )
 
 
 def test_only_evidence_supported_incidents_become_historical_memory() -> None:
@@ -279,12 +280,8 @@ async def test_incident_grouping_keeps_one_root_and_preserves_related_runs(monke
     event_two = {**event_one, "workflowRunId": 10}
     service = IncidentDispatchService()
 
-    await service._assign_incident_group(
-        incident_id="inc_1", event=event_one, automation=automation, context=context
-    )
-    await service._assign_incident_group(
-        incident_id="inc_2", event=event_two, automation=automation, context=context
-    )
+    await service._assign_incident_group(incident_id="inc_1", event=event_one, automation=automation, context=context)
+    await service._assign_incident_group(incident_id="inc_2", event=event_two, automation=automation, context=context)
 
     root, grouped = incidents.records
     assert root["isGroupRoot"] is True
@@ -374,12 +371,24 @@ async def test_incident_feedback_is_tenant_scoped_redacted_and_not_a_diagnosis_m
     class _Incidents:
         def __init__(self) -> None:
             self.record = {
-                "_id": "inc_1", "userId": "user_a", "repositoryId": "repo_a",
-                "repositoryName": "acme/base64", "workflowRunId": 1, "headSha": "a" * 40,
-                "status": "evidence_collected", "failureCategories": [], "evidenceStrength": "observed",
-                "evidenceIds": [], "workflowEvidenceIds": [], "changedFileEvidenceIds": [],
-                "relevantPaths": [], "incomplete": False, "limitations": [],
-                "diagnosisSummary": "Original immutable diagnosis", "createdAt": None, "updatedAt": None,
+                "_id": "inc_1",
+                "userId": "user_a",
+                "repositoryId": "repo_a",
+                "repositoryName": "acme/base64",
+                "workflowRunId": 1,
+                "headSha": "a" * 40,
+                "status": "evidence_collected",
+                "failureCategories": [],
+                "evidenceStrength": "observed",
+                "evidenceIds": [],
+                "workflowEvidenceIds": [],
+                "changedFileEvidenceIds": [],
+                "relevantPaths": [],
+                "incomplete": False,
+                "limitations": [],
+                "diagnosisSummary": "Original immutable diagnosis",
+                "createdAt": None,
+                "updatedAt": None,
             }
 
         async def update_one(self, query, update):  # noqa: ANN001, ANN201
@@ -557,3 +566,14 @@ async def test_incident_dispatch_records_only_a_policy_gated_memory_summary(monk
     assert memory.calls[0]["verified_evidence_ids"] == {"evd_log", "evd_workflow", "evd_change"}
     assert memory.calls[0]["candidates"][0].kind.value == "incident_outcome"
     assert incidents.updates[-1]["$set"]["memoryEntryCount"] == 1
+
+
+def test_incident_export_redacts_all_fields_and_filters_unreferenced_logs():
+    secret = "sk_live_" + "A" * 24
+    export = build_incident_export(
+        incident={"_id": "inc", "evidenceIds": ["evd"], "diagnosisSummary": secret, "limitations": [secret]},
+        evidence=[{"id": "evd", "title": secret, "excerpt": secret}, {"id": "foreign", "excerpt": "foreign-data"}],
+    )
+    assert secret not in str(export)
+    assert "foreign-data" not in str(export)
+    assert len(export["evidence"]) == 1

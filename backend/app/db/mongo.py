@@ -1,4 +1,6 @@
 import asyncio
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from pymongo.errors import PyMongoError
@@ -6,6 +8,25 @@ from pymongo.errors import PyMongoError
 from app.core.config import get_settings
 
 _client: AsyncIOMotorClient | None = None
+_indexes_pending = False
+_index_setup_context: ContextVar[bool] = ContextVar("mongo_index_setup", default=False)
+
+
+@contextmanager
+def index_setup():
+    """Keep tenant traffic unavailable until all required indexes are restored."""
+    global _indexes_pending
+    _indexes_pending = True
+    token = _index_setup_context.set(True)
+    try:
+        yield
+    except BaseException:
+        # Caller closes the provisional connection on failure.
+        raise
+    else:
+        _indexes_pending = False
+    finally:
+        _index_setup_context.reset(token)
 
 
 class MongoUnavailableError(RuntimeError):
@@ -50,10 +71,11 @@ async def connect_mongo() -> None:
 
 
 async def close_mongo() -> None:
-    global _client
+    global _client, _indexes_pending
     if _client is not None:
         _client.close()
     _client = None
+    _indexes_pending = False
 
 
 async def ping_mongo() -> bool:
@@ -83,7 +105,7 @@ async def ping_mongo() -> bool:
 
 def get_db() -> AsyncIOMotorDatabase:
     settings = get_settings()
-    if _client is None:
+    if _client is None or (_indexes_pending and not _index_setup_context.get()):
         # The API may intentionally stay up while the background reconnect
         # loop recovers Atlas.  Do not imply that tenant data was lost or that
         # callers should change credentials; the frontend can retry safely.
@@ -93,4 +115,4 @@ def get_db() -> AsyncIOMotorDatabase:
 
 def mongo_is_connected() -> bool:
     """Return whether database-backed routes can currently use MongoDB."""
-    return _client is not None
+    return _client is not None and not _indexes_pending

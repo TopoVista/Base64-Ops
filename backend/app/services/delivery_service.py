@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -270,6 +271,46 @@ class DeliveryService:
             )
         return None
 
+    @staticmethod
+    def observe_pull_request(
+        pr: object, *, owner: str, repo: str, expected_base: str, base_branch: str, expected_head: str, branch: str
+    ) -> tuple[bool, dict]:
+        """Do not trust arbitrary API response data or claim a stale PR matches the approval."""
+        value = pr if isinstance(pr, dict) else {}
+        head = value.get("head") if isinstance(value.get("head"), dict) else {}
+        base = value.get("base") if isinstance(value.get("base"), dict) else {}
+
+        def safe_sha(raw):
+            return raw if isinstance(raw, str) and re.fullmatch(r"[0-9a-f]{40}", raw) else None
+
+        observed_head = safe_sha(head.get("sha"))
+        observed_base = safe_sha(base.get("sha"))
+        number = value.get("number")
+        number = number if type(number) is int and 0 < number < 2**31 else None
+        identity = f"{owner}/{repo}"
+
+        def same_repo(ref):
+            remote = ref.get("repo")
+            return isinstance(remote, dict) and remote.get("full_name") == identity
+
+        matched = bool(
+            number
+            and observed_base == expected_base
+            and observed_head == expected_head
+            and base.get("ref") == base_branch
+            and head.get("ref") == branch
+            and same_repo(base)
+            and same_repo(head)
+            and value.get("draft") is True
+        )
+        return matched, {
+            "expected_base_sha": expected_base,
+            "observed_pr_base_sha": observed_base,
+            "observed_pr_head_sha": observed_head,
+            "pull_request_number": number,
+            "pull_request_url": f"https://github.com/{identity}/pull/{number}" if number else None,
+        }
+
     async def execute(self, *, user_id: str, approval_id: str, repo_path: Path, repo_url: str) -> dict[str, Any]:
         db = get_db()
         approval = await db.approvals.find_one({"id": approval_id, "user_id": user_id})
@@ -282,6 +323,22 @@ class DeliveryService:
         if reason:
             await db.approvals.update_one({"id": approval_id, "user_id": user_id}, {"$set": {"status": "invalidated"}})
             return {"status": "invalidated", "reason": reason}
+        typed_plan = DeliveryPlan.model_validate(plan)
+        if (
+            repo_url != typed_plan.repository_id
+            or await self.workspace.verified_ci_head(
+                user_id,
+                typed_plan.repository_id,
+                typed_plan.base_branch,
+                repo_path,
+            )
+            != typed_plan.base_sha
+        ):
+            await db.approvals.update_one(
+                {"id": approval_id, "user_id": user_id, "status": "approved"},
+                {"$set": {"status": "invalidated"}},
+            )
+            return {"status": "invalidated", "reason": "Remote base is stale or unavailable; regenerate the proposal."}
         await PolicyAuthorityService().assert_execution_authorized(
             approval=approval, plan=DeliveryPlan.model_validate(plan)
         )
@@ -294,9 +351,10 @@ class DeliveryService:
         if not locked:
             return {"status": "already_processed", "reason": "Approval was already executed or is not approved."}
 
-        typed_plan = DeliveryPlan.model_validate(plan)
         branch = f"base64/{typed_plan.id[4:16]}"
 
+        effects = {"branch_name": branch, "expected_base_sha": typed_plan.base_sha}
+        validation = []
         try:
             branch_result = await self.workspace.ensure_branch(repo_path, branch)
             if not branch_result["success"]:
@@ -346,11 +404,52 @@ class DeliveryService:
             if not commit["success"]:
                 return await self._fail(locked, typed_plan, "commit", commit["output"], validation)
 
+            candidate_sha = self.workspace.head_commit(repo_path)
+            if not isinstance(candidate_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate_sha):
+                return await self._fail(
+                    locked, typed_plan, "commit", "Candidate commit identity unavailable.", validation
+                )
+            effects["commit_sha"] = candidate_sha
+            if (
+                await self.workspace.remote_branch_head(user_id, typed_plan.repository_id, typed_plan.base_branch)
+                != typed_plan.base_sha
+            ):
+                return await self._fail(
+                    locked,
+                    typed_plan,
+                    "base_revision",
+                    "Remote base changed or became unavailable before push.",
+                    validation,
+                )
+            effects["branch_push_attempted"] = True
             pushed = self.workspace.push_branch(repo_path, branch)
             if not pushed["success"]:
-                return await self._fail(locked, typed_plan, "push", pushed["output"], validation)
+                return await self._fail(
+                    locked,
+                    typed_plan,
+                    "push",
+                    "Branch push was not confirmed; verify the remote before retrying.",
+                    validation,
+                    effects=effects,
+                    partial=True,
+                )
+            effects["branch_push_confirmed"] = True
 
+            if (
+                await self.workspace.remote_branch_head(user_id, typed_plan.repository_id, typed_plan.base_branch)
+                != typed_plan.base_sha
+            ):
+                return await self._fail(
+                    locked,
+                    typed_plan,
+                    "base_revision",
+                    "Candidate branch was pushed, but remote base changed before draft PR; no draft PR was requested.",
+                    validation,
+                    effects=effects,
+                    partial=True,
+                )
             owner, repo = self._owner_repo(repo_url)
+            effects["pr_request_attempted"] = True
             pr = await github_api(
                 user_id,
                 "POST",
@@ -364,15 +463,33 @@ class DeliveryService:
                 },
             )
 
+            matched, observed = self.observe_pull_request(
+                pr,
+                owner=owner,
+                repo=repo,
+                expected_base=typed_plan.base_sha,
+                base_branch=typed_plan.base_branch,
+                expected_head=candidate_sha,
+                branch=branch,
+            )
+            effects.update(observed)
+            if not matched:
+                return await self._fail(
+                    locked,
+                    typed_plan,
+                    "pr_revision_mismatch",
+                    "Candidate branch was pushed and a PR was requested, but GitHub did not confirm the exact "
+                    "approved base/head and draft state. Inspect the reported refs; no automatic deletion or retry.",
+                    validation,
+                    effects=effects,
+                    partial=True,
+                )
             result = DeliveryResult(
                 id=new_id("dlr_"),
                 delivery_plan_id=typed_plan.id,
                 approval_id=approval_id,
                 repository_id=typed_plan.repository_id,
-                branch_name=branch,
-                commit_sha=self.workspace.head_commit(repo_path),
-                pull_request_number=pr.get("number"),
-                pull_request_url=pr.get("html_url"),
+                **effects,
                 validation_results=validation,
                 status="success",
                 created_at=utc_now(),
@@ -380,26 +497,73 @@ class DeliveryService:
             document = result.model_dump()
             document["_id"] = result.id
             document["user_id"] = user_id
+            # Persist observed remote effects first as partial. Only promote
+            # after the signed receipt is durable; a signer outage cannot create
+            # a false successful record or second conflicting delivery result.
+            document["status"] = "partial"
+            document["failure_stage"] = "receipt_pending"
             await db.delivery_results.insert_one(document)
-            ledger_receipt = await AssuranceLedgerService().record_delivery_receipt(
-                plan=typed_plan, approval=locked, result=result
-            )
-            await db.delivery_results.update_one(
-                {"_id": result.id, "user_id": user_id},
+            try:
+                ledger_receipt = await AssuranceLedgerService().record_delivery_receipt(
+                    plan=typed_plan, approval=locked, result=result
+                )
+                await db.delivery_results.update_one(
+                    {"_id": result.id, "user_id": user_id},
+                    {
+                        "$set": {
+                            "ledgerReceiptId": ledger_receipt["id"],
+                            "ledgerManifestHash": ledger_receipt["manifestHash"],
+                            "status": "success",
+                            "failure_stage": None,
+                        }
+                    },
+                )
+                await db.approvals.update_one(
+                    {"id": approval_id, "user_id": user_id},
+                    {"$set": {"status": "executed", "executed_at": utc_now()}},
+                )
+            except Exception:
+                # If signing/persistence fails after the PR is confirmed, do not
+                # submit a second mutation. A result may need reconciliation.
+                try:
+                    await db.delivery_results.update_one(
+                        {"_id": result.id, "user_id": user_id},
+                        {"$set": {"status": "partial", "failure_stage": "receipt_pending"}},
+                    )
+                    await db.approvals.update_one(
+                        {"id": approval_id, "user_id": user_id},
+                        {"$set": {"status": "failed", "executed_at": utc_now()}},
+                    )
+                except Exception:
+                    pass
+                return {
+                    "status": "partial",
+                    "failure_stage": "receipt_pending",
+                    "reason": "Exact PR response observed but durable receipt could not be confirmed. "
+                    "Inspect the reported PR; do not retry automatically.",
+                    "result": document,
+                }
+            document.update(
                 {
-                    "$set": {
-                        "ledgerReceiptId": ledger_receipt["id"],
-                        "ledgerManifestHash": ledger_receipt["manifestHash"],
-                    }
-                },
-            )
-            document["ledgerReceiptId"] = ledger_receipt["id"]
-            document["ledgerManifestHash"] = ledger_receipt["manifestHash"]
-            await db.approvals.update_one(
-                {"id": approval_id, "user_id": user_id}, {"$set": {"status": "executed", "executed_at": utc_now()}}
+                    "status": "success",
+                    "failure_stage": None,
+                    "ledgerReceiptId": ledger_receipt["id"],
+                    "ledgerManifestHash": ledger_receipt["manifestHash"],
+                }
             )
             return {"status": "success", "result": document}
         except Exception as exc:
+            if effects.get("branch_push_attempted") or effects.get("pr_request_attempted"):
+                return await self._fail(
+                    locked,
+                    typed_plan,
+                    "external",
+                    "External delivery did not finish with a verified receipt. Remote effects may exist; inspect "
+                    "the candidate branch/PR before retrying.",
+                    validation,
+                    effects=effects,
+                    partial=True,
+                )
             return await self._fail(locked, typed_plan, "external", str(exc))
 
     async def _fail(
@@ -409,6 +573,9 @@ class DeliveryService:
         stage: str,
         detail: str,
         validation: list[ValidationResult] | None = None,
+        *,
+        effects: dict | None = None,
+        partial: bool = False,
     ) -> dict[str, Any]:
         result = DeliveryResult(
             id=new_id("dlr_"),
@@ -416,7 +583,8 @@ class DeliveryService:
             approval_id=approval["id"],
             repository_id=plan.repository_id,
             validation_results=validation or [],
-            status="failed",
+            status="partial" if partial else "failed",
+            **(effects or {}),
             failure_stage=stage,
             created_at=utc_now(),
         )
@@ -447,7 +615,12 @@ class DeliveryService:
             {"id": approval["id"], "user_id": approval["user_id"]},
             {"$set": {"status": "failed", "executed_at": utc_now()}},
         )
-        return {"status": "failed", "failure_stage": stage, "reason": self.redactor.redact(detail), "result": document}
+        return {
+            "status": result.status,
+            "failure_stage": stage,
+            "reason": self.redactor.redact(detail),
+            "result": document,
+        }
 
     @staticmethod
     def _owner_repo(repo_url: str) -> tuple[str, str]:

@@ -285,7 +285,7 @@ const DeliveryPlanPanel = ({ plan, result, expandDiffs = false }: { plan: Delive
         {plan.files.map((file) => <details key={file.path} open={expandDiffs} className="mt-3 rounded-xl border border-white/10 bg-black/20 p-2"><summary className="cursor-pointer text-xs font-medium text-zinc-100">Exact diff / {file.path}</summary><div className="mt-2 overflow-auto"><DiffViewer patch={file.unified_diff} /></div></details>)}
       </article>
     )}
-    {result ? <article className={`rounded-xl border p-3 text-xs ${result.status === "success" ? "border-emerald-300/25 text-emerald-100" : result.status === "partial" ? "border-amber-300/25 text-amber-100" : "border-rose-300/25 text-rose-100"}`}><p>Delivery {result.status}{result.reason ? `: ${result.reason}` : ""}{result.pull_request_url ? <a className="ml-2 underline" href={result.pull_request_url} target="_blank" rel="noreferrer">Open draft PR</a> : null}</p>{result.branch_name ? <p className="mt-2">Branch: {result.branch_name}{result.commit_sha ? ` / commit ${result.commit_sha.slice(0, 12)}` : ""}</p> : null}{result.ciVerification ? <p className={`mt-2 ${result.ciVerification.status === "passed" ? "text-emerald-300" : result.ciVerification.status === "failed" ? "text-rose-300" : "text-amber-200"}`}>GitHub Actions: {result.ciVerification.status} — {result.ciVerification.message ?? "Awaiting read-only verification."}</p> : null}{result.validation_results?.length ? <div className="mt-2 space-y-1"><p className="font-medium">Delivery validators</p>{result.validation_results.map((step) => <p key={step.step_id}>{step.status === "passed" ? "✓" : "•"} {step.summary}</p>)}</div> : null}</article> : null}
+    {result ? <article className={`rounded-xl border p-3 text-xs ${result.status === "success" ? "border-emerald-300/25 text-emerald-100" : result.status === "partial" ? "border-amber-300/25 text-amber-100" : "border-rose-300/25 text-rose-100"}`}><p>Delivery {result.status}{result.reason ? `: ${result.reason}` : ""}{result.pull_request_url ? <a className="ml-2 underline" href={result.pull_request_url} target="_blank" rel="noreferrer">Open draft PR</a> : null}</p>{result.branch_name ? <p className="mt-2">Branch: {result.branch_name}{result.commit_sha ? ` / commit ${result.commit_sha.slice(0, 12)}` : ""}</p> : null}{result.expected_base_sha ? <p className="mt-2">Approved base {result.expected_base_sha.slice(0, 12)} · PR base {result.observed_pr_base_sha?.slice(0, 12) ?? "Unconfirmed"} · PR head {result.observed_pr_head_sha?.slice(0, 12) ?? "Unconfirmed"}</p> : null}{result.status === "partial" ? <p className="mt-2">Remote effects may exist. {result.branch_push_attempted && !result.branch_push_confirmed ? "Branch push was attempted but not confirmed. " : ""}Inspect before retrying.</p> : null}{result.ciVerification ? <p className={`mt-2 ${result.ciVerification.status === "passed" ? "text-emerald-300" : result.ciVerification.status === "failed" ? "text-rose-300" : "text-amber-200"}`}>GitHub Actions: {result.ciVerification.status} — {result.ciVerification.message ?? "Awaiting read-only verification."}</p> : null}{result.validation_results?.length ? <div className="mt-2 space-y-1"><p className="font-medium">Delivery validators</p>{result.validation_results.map((step) => <p key={step.step_id}>{step.status === "passed" ? "✓" : "•"} {step.summary}</p>)}</div> : null}</article> : null}
   </div>
 );
 
@@ -344,9 +344,9 @@ const formatCiCategory = (category: string) => ({
 
 const formatCiApplicability = (applicability?: CIInvestigationSummary["applicability"]) => {
   const labels: Record<string, string> = {
-    current: "Current status: failure condition still present.",
-    historical_fixed: "Historical CI failure: the identified condition is already corrected. No new patch was prepared.",
-    historical_needs_verification: "Historical failure: current applicability could not be verified. No remediation was prepared.",
+    current: "Failure observed at the current revision or matching path condition; CI has not been rerun.",
+    historical_fixed: "Historical path condition corrected in inspected source; CI has not been rerun. No new patch was prepared.",
+    historical_needs_verification: "Current applicability could not be verified. No remediation was prepared.",
   };
   return labels[applicability ?? ""] ?? "CI applicability is still being determined.";
 };
@@ -386,14 +386,25 @@ const ChatInterface = ({
   const { data: currentUser } = useBackendUser();
   const { isReady: isTokenReady } = useClerkApiToken();
   const isGithubConnected = Boolean(currentUser?.user?.githubConnected);
-  const { data: backendHealth, isError: isBackendHealthError } = useQuery({
+  const { data: backendHealth, isError: isBackendHealthError, isFetching: healthFetching, refetch: refetchHealth } = useQuery({
     queryKey: ["backend-health"],
     queryFn: getBackendHealth,
     enabled: !isDemo,
     retry: false,
     staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: false,
   });
   const backendIsDegraded = backendHealth?.status === "degraded" || isBackendHealthError;
+  const backendBlocked = !isDemo && (backendIsDegraded || backendHealth?.status !== "healthy");
+  const backendBlockMessage = isBackendHealthError
+    ? "The API is unavailable. Existing saved work is not evidence of a current connection."
+    : backendHealth?.database === "unavailable"
+      ? "Workspace storage (MongoDB Atlas) is unavailable. Repository access is not known to be empty. Session creation, indexing, and approvals are paused until storage recovers."
+      : backendHealth?.status === "degraded"
+        ? "The backend is degraded. Operations are paused until the dependency check succeeds."
+        : "Checking workspace dependencies before permitting repository operations.";
 
   const {
     messages,
@@ -435,8 +446,10 @@ const ChatInterface = ({
   const { data: githubRepos, isPending: isGithubRepoPending, error: githubReposError, refetch: refetchGithubRepos } = useQuery({
     queryKey: ["github-repos"],
     queryFn: getGithubRepos,
-    enabled: isGithubConnected && isTokenReady,
+    enabled: isGithubConnected && isTokenReady && !backendBlocked,
     retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   const repoOptions = useMemo(
@@ -466,10 +479,10 @@ const ChatInterface = ({
       setIndexStatusMessage(message);
       setIndexStatus(data.status ?? (data.success ? "ready" : "failed"));
       setIndexTruncated(Boolean(data.truncated));
-      setIsSessionReady(true);
+      if (data.success || data.status === "queued") setIsSessionReady(true);
       queryClient.invalidateQueries({ queryKey: ["user-sessions"] });
       queryClient.invalidateQueries({ queryKey: ["session", slugId] });
-      if (!slugIdProp) navigate(`/session/${slugId}/assistant`, { replace: true });
+      if (!slugIdProp && (data.success || data.status === "queued")) navigate(`/session/${slugId}/assistant`, { replace: true });
       if (data.success) {
         toast.success(message);
       } else {
@@ -485,6 +498,7 @@ const ChatInterface = ({
   });
 
   const startReindex = () => {
+    if (backendBlocked) return;
     setIndexStatus("indexing");
     setIndexTruncated(false);
     setIndexStatusMessage("Indexing repository files…");
@@ -497,6 +511,7 @@ const ChatInterface = ({
   };
 
   const handleSubmit = (message: string) => {
+    if (backendBlocked) return;
     if (!repo) {
       toast.error("Select a repository first");
       return;
@@ -515,6 +530,7 @@ const ChatInterface = ({
   };
 
   const handleApproval = async (approval: ApprovalRequest, decision: "approve" | "edit" | "reject") => {
+    if (backendBlocked) return;
     try {
       await decideApproval(slugId, approval, decision);
     } catch (error) {
@@ -542,7 +558,7 @@ const ChatInterface = ({
               className={backendIsDegraded ? "border-amber-300/30 bg-amber-300/10 text-amber-200" : "border-primary/25 bg-primary/5 text-primary"}
               title={backendHealth?.message ?? (isBackendHealthError ? "Backend health check could not be reached." : undefined)}
             >
-              {backendIsDegraded ? "backend degraded" : status === "idle" ? "ready" : status}
+              {backendIsDegraded ? "backend degraded" : backendBlocked ? "checking dependencies" : status === "idle" ? "ready" : status}
             </Badge>
             <Badge variant="outline" className="gap-1 border-border text-muted-foreground">
               <GitPullRequest className="size-3" /> PR after approved plan
@@ -579,6 +595,10 @@ const ChatInterface = ({
             isSessionReady={isSessionReady}
             indexStatusMessage={indexStatusMessage}
             isDemo={isDemo}
+            backendBlocked={backendBlocked}
+            backendBlockMessage={backendBlockMessage}
+            healthFetching={healthFetching}
+            onRetryHealth={() => { if (!healthFetching) void refetchHealth(); }}
           />
         </div>
 

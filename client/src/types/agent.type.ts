@@ -139,6 +139,12 @@ export type DeliveryResult = {
   commit_sha?: string;
   pull_request_number?: number;
   pull_request_url?: string;
+  expected_base_sha?: string;
+  observed_pr_base_sha?: string;
+  observed_pr_head_sha?: string;
+  branch_push_attempted?: boolean;
+  branch_push_confirmed?: boolean;
+  pr_request_attempted?: boolean;
   validation_results?: Array<{ step_id: string; status: string; summary: string; duration_ms?: number }>;
   ciVerification?: {
     status: "queued" | "pending" | "running" | "passed" | "failed" | "unknown";

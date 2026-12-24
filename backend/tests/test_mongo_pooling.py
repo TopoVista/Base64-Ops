@@ -60,3 +60,40 @@ async def test_failed_liveness_ping_discards_the_stale_client() -> None:
     assert await mongo.ping_mongo() is False
     assert mongo._client is None
     assert captured["closed"] is True
+
+
+async def test_index_initialization_does_not_expose_provisional_client(monkeypatch):
+    import asyncio
+
+    import pytest
+
+    class Client:
+        def __getitem__(self, _key):
+            return "synthetic-db"
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mongo, "_client", Client())
+
+    async def outside_setup():
+        assert not mongo.mongo_is_connected()
+        with pytest.raises(mongo.MongoUnavailableError):
+            mongo.get_db()
+
+    # Create separate task before context entry (request context does not inherit index context).
+    proceed = asyncio.Event()
+
+    async def request():
+        await proceed.wait()
+        await outside_setup()
+
+    task = asyncio.create_task(request())
+    try:
+        with mongo.index_setup():
+            assert mongo.get_db() == "synthetic-db"
+            proceed.set()
+            await task
+        assert mongo.mongo_is_connected()
+    finally:
+        await mongo.close_mongo()

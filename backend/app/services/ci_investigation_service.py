@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from app.git.actions import (
     WorkflowRunSummary,
 )
 from app.git.change_provider import GitChangeProvider
-from app.services.ci_applicability import assess_workflow_path
+from app.services.ci_applicability import assess_workflow_path, npm_missing_manifest_path
 from app.services.evidence_service import EvidenceService
 from app.services.patch_engine import PatchSafetyError, RepositoryPathPolicy
 from app.services.workspace_service import WorkspaceService
@@ -63,15 +64,15 @@ class CIInvestigationService:
         current_head_sha: str | None = None,
         repo_path: Path | None = None,
     ) -> CIInvestigationContext:
-        run = await self.actions.get_workflow_run(
-            user_id=user_id, repository_id=repository_id, run_id=run_id
-        )
+        run = await self.actions.get_workflow_run(user_id=user_id, repository_id=repository_id, run_id=run_id)
         if run is None:
             return CIInvestigationContext(
                 run_id=run_id, head_sha="", incomplete=True, limitations=["Workflow run was unavailable."]
             )
 
         limitations: list[str] = []
+        if not current_head_sha:
+            limitations.append("The authoritative remote branch revision could not be established.")
         try:
             workflow_path = await self.actions.resolve_workflow_path(
                 user_id=user_id, repository_id=repository_id, run=run
@@ -84,14 +85,14 @@ class CIInvestigationService:
                 limitations.append("Unable to identify the workflow definition for the selected run.")
         elif workflow_path != run.workflow_path:
             run = run.model_copy(update={"workflow_path": workflow_path})
-        jobs = await self.actions.get_failed_jobs(
-            user_id=user_id, repository_id=repository_id, run_id=run.id
-        )
+        jobs = await self.actions.get_failed_jobs(user_id=user_id, repository_id=repository_id, run_id=run.id)
         sources: list[dict[str, Any]] = []
         categories = set()
         path_hints: list[str] = []
         failure_text: list[str] = []
+        job_failure_text: dict[int, list[str]] = {}
         failed_test_identifiers: list[str] = []
+        incomplete_log_jobs: set[int] = set()
         for job in jobs:
             try:
                 excerpts = await self.actions.get_job_logs(
@@ -101,8 +102,11 @@ class CIInvestigationService:
                 limitations.append(f"GitHub did not permit access to logs for job {job.name}.")
                 continue
             for excerpt in excerpts:
+                if excerpt.truncated:
+                    incomplete_log_jobs.add(job.id)
                 categories.update(excerpt.categories)
                 failure_text.append(excerpt.excerpt)
+                job_failure_text.setdefault(job.id, []).append(excerpt.excerpt)
                 for identifier in excerpt.failed_test_identifiers:
                     if identifier not in failed_test_identifiers:
                         failed_test_identifiers.append(identifier)
@@ -113,9 +117,9 @@ class CIInvestigationService:
                         "kind": "ci_log",
                         "source": f"github-actions/run/{run.id}/job/{job.id}",
                         "excerpt": excerpt.excerpt,
-                            "lineStart": excerpt.line_start,
-                            "lineEnd": excerpt.line_end,
-                            "sourceTimestamp": job.completed_at,
+                        "lineStart": excerpt.line_start,
+                        "lineEnd": excerpt.line_end,
+                        "sourceTimestamp": job.completed_at,
                         "metadata": {
                             "workflow_run_id": run.id,
                             "workflow_name": run.workflow_name,
@@ -191,9 +195,7 @@ class CIInvestigationService:
                 if current_head_sha == run.head_sha:
                     current_workflow = failed_workflow
                 elif current_head_sha:
-                    current_workflow = self.workspace.read_file_at_ref(
-                        repo_path, run.workflow_path, current_head_sha
-                    )
+                    current_workflow = self.workspace.read_file_at_ref(repo_path, run.workflow_path, current_head_sha)
                     if current_workflow is None:
                         limitations.append("The current workflow version was unavailable for comparison.")
                     else:
@@ -219,21 +221,80 @@ class CIInvestigationService:
                         )
                         workflow_evidence_ids.extend(record["id"] for record in current_records)
 
+                # Only infer a historical path repair from a single exact failed
+                # job and a missing package manifest. A failed lookup is not absence.
+                proof_sources = []
+
+                def manifest_at_head(path: str) -> bool | None:
+                    if not current_head_sha:
+                        return None
+                    present = self.workspace.tracked_file_at_ref(repo_path, path, current_head_sha)
+                    if present is True:
+                        content = self.workspace.read_file_at_ref(repo_path, path, current_head_sha)
+                        if content is None:
+                            return None
+                        try:
+                            if not isinstance(json.loads(content), dict):
+                                return None
+                        except (ValueError, TypeError):
+                            return None
+                        proof_sources.append(
+                            {
+                                "kind": "repo",
+                                "source": path,
+                                "excerpt": "Tracked package.json verified at current HEAD.",
+                                "metadata": {
+                                    "state": "current",
+                                    "untrusted": True,
+                                    "head_sha": current_head_sha,
+                                    "normalized_text_sha256": hashlib.sha256(content.encode()).hexdigest(),
+                                    "comparison": "working_directory_manifest",
+                                },
+                            }
+                        )
+                    return present
+
+                relevant_job = (
+                    jobs[0]
+                    if len(jobs) == 1 and jobs[0].failed_step and jobs[0].id not in incomplete_log_jobs
+                    else None
+                )
+                reported_manifest = (
+                    npm_missing_manifest_path("\n".join(job_failure_text.get(relevant_job.id, [])))
+                    if relevant_job
+                    else None
+                )
                 result = assess_workflow_path(
                     failed_workflow=failed_workflow,
                     current_workflow=current_workflow,
                     failed_run_sha=run.head_sha,
                     current_head_sha=current_head_sha,
                     evidence_ids=workflow_evidence_ids,
+                    failed_job_name=relevant_job.name if relevant_job else None,
+                    failed_step_name=relevant_job.failed_step if relevant_job else None,
+                    missing_package_json=reported_manifest is not None,
+                    failed_manifest_path=reported_manifest,
+                    current_manifest_exists=manifest_at_head,
+                    repository_full_name=run.head_repository_full_name
+                    if run.head_repository_full_name == GitHubActionsAdapter._repo(repository_id)
+                    else None,
+                    run_event=run.event,
                 )
+                if proof_sources:
+                    proof_records = await self.evidence.record_sources(
+                        user_id=user_id,
+                        session=session,
+                        run_id=graph_run_id,
+                        sources=proof_sources,
+                        commit_sha=current_head_sha,
+                    )
+                    proof_ids = [record["id"] for record in proof_records]
+                    workflow_evidence_ids.extend(proof_ids)
+                    result.evidence_ids.extend(proof_ids)
                 applicability = str(result.status)
                 applicability_reason = result.reason
                 applicability_result = result.model_dump(mode="json")
-                if (
-                    history
-                    and history.last_successful_head_sha
-                    and history.last_successful_head_sha != run.head_sha
-                ):
+                if history and history.last_successful_head_sha and history.last_successful_head_sha != run.head_sha:
                     prior_workflow = self.workspace.read_file_at_ref(
                         repo_path, run.workflow_path, history.last_successful_head_sha
                     )
@@ -242,9 +303,7 @@ class CIInvestigationService:
                     )
                     history = history.model_copy(update=workflow_comparison)
                     if prior_workflow is None:
-                        limitations.append(
-                            "The workflow file at the last comparable successful run was unavailable."
-                        )
+                        limitations.append("The workflow file at the last comparable successful run was unavailable.")
                     else:
                         prior_records = await self.evidence.record_sources(
                             user_id=user_id,
@@ -269,6 +328,10 @@ class CIInvestigationService:
                         workflow_evidence_ids.extend(record["id"] for record in prior_records)
         elif run.workflow_path:
             limitations.append("No repository workspace was available to inspect the workflow at the failed commit.")
+
+        if applicability is None and current_head_sha != run.head_sha:
+            applicability = "historical_needs_verification"
+            applicability_reason = "Historical workflow applicability could not be verified."
 
         # Dependency manifests at the failed SHA and the prior comparable
         # success are a bounded correlation signal for dependency failures.
@@ -337,9 +400,7 @@ class CIInvestigationService:
             if CIFailureCategory.DEPENDENCY_FAILURE in categories:
                 dependency_surface = _dependency_surface("\n".join(failure_text))
                 selected_paths = _filter_dependency_paths(selected_paths, dependency_surface)
-                for path in _existing_dependency_manifests(
-                    self.workspace, repo_path, run.head_sha, dependency_surface
-                ):
+                for path in _existing_dependency_manifests(self.workspace, repo_path, run.head_sha, dependency_surface):
                     if path not in selected_paths:
                         selected_paths.append(path)
             relevant_paths = _prioritize_relevant_paths(
@@ -502,9 +563,7 @@ class CIInvestigationService:
         return history, [record["id"] for record in records], []
 
 
-def compare_workflow_history(
-    *, failed_run: WorkflowRunSummary, runs: list[WorkflowRunSummary]
-) -> CIWorkflowHistory:
+def compare_workflow_history(*, failed_run: WorkflowRunSummary, runs: list[WorkflowRunSummary]) -> CIWorkflowHistory:
     """Describe a bounded set of comparable workflow runs without inferring cause.
 
     GitHub run IDs alone do not establish time ordering, so missing timestamps
@@ -819,11 +878,7 @@ def _existing_dependency_manifests(
         candidates = node_candidates
     else:
         candidates = python_candidates + node_candidates
-    return [
-        path
-        for path in candidates
-        if workspace.read_file_at_ref(repo_path, path, ref) is not None
-    ]
+    return [path for path in candidates if workspace.read_file_at_ref(repo_path, path, ref) is not None]
 
 
 def _prioritize_relevant_paths(
@@ -843,9 +898,7 @@ def _prioritize_relevant_paths(
     candidates = [*path_hints, *changed_paths]
     if workflow_path and CIFailureCategory.MISSING_FILE in categories:
         candidates.append(workflow_path)
-    normalized = list(dict.fromkeys([
-        path.replace("\\", "/").lstrip("./") for path in candidates
-    ]))
+    normalized = list(dict.fromkeys([path.replace("\\", "/").lstrip("./") for path in candidates]))
 
     def score(path: str) -> tuple[int, int, str]:
         name = path.rsplit("/", 1)[-1]
@@ -857,8 +910,13 @@ def _prioritize_relevant_paths(
         if CIFailureCategory.MISSING_FILE in categories and path == workflow_path:
             value -= 40
         dependency_files = {
-            "requirements.txt", "pyproject.toml", "package.json", "package-lock.json",
-            "poetry.lock", "pnpm-lock.yaml", "yarn.lock",
+            "requirements.txt",
+            "pyproject.toml",
+            "package.json",
+            "package-lock.json",
+            "poetry.lock",
+            "pnpm-lock.yaml",
+            "yarn.lock",
         }
         if CIFailureCategory.DEPENDENCY_FAILURE in categories and name in dependency_files:
             value -= 30 if name == "requirements.txt" else 25

@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.git.actions import CIFailureCategory, WorkflowJobSummary, extract_failure_excerpts
 from app.policy import requires_approval
 from app.schemas.patch import FileEditIntent, PatchProposal
-from app.services.ci_applicability import workflow_path_applicability
+from app.services.ci_applicability import npm_missing_manifest, npm_missing_manifest_path, workflow_path_applicability
 from app.services.ci_investigation_service import _select_relevant_paths
 from app.services.delivery_service import content_hash
 from app.services.patch_engine import PatchEngine, PatchSafetyError
@@ -200,6 +200,13 @@ def run_ci_case(case: EvalCase) -> EvalResult:
         current_workflow=current,
         failed_run_sha="abc123",
         current_head_sha=current_sha,
+        failed_job_name=meta.get("failed_job_name"),
+        failed_step_name=meta.get("failed_step_name"),
+        missing_package_json=npm_missing_manifest(log),
+        failed_manifest_path=npm_missing_manifest_path(log),
+        repository_full_name=meta.get("repository_full_name"), run_event=meta.get("run_event"),
+        current_manifest_exists=(lambda path: path in meta["current_manifest_paths"])
+        if "current_manifest_paths" in meta else None,
     )
     applicability_ok = (
         meta.get("expected_applicability") is None

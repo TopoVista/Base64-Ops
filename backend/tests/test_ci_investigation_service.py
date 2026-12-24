@@ -26,11 +26,15 @@ class FakeActions:
             workflow_name="Frontend CI",
             workflow_path=".github/workflows/ci.yml",
             head_sha="failed-sha",
+            event="push",
+            head_repository_full_name="owner/repo",
             conclusion="failure",
         )
 
     async def get_failed_jobs(self, **_kwargs):
-        return [WorkflowJobSummary(id=17, run_id=842, name="frontend-build", conclusion="failure")]
+        return [
+            WorkflowJobSummary(id=17, run_id=842, name="frontend-build", conclusion="failure", failed_step="Run npm ci")
+        ]
 
     async def get_job_logs(self, **_kwargs):
         return [
@@ -38,7 +42,10 @@ class FakeActions:
                 run_id=842,
                 job_id=17,
                 job_name="frontend-build",
-                excerpt="npm ERR! enoent package.json was not found",
+                excerpt=(
+                    "npm ERR! enoent ENOENT no such file or directory, "
+                    "open '/home/runner/work/repo/repo/server/package.json'"
+                ),
                 categories=[CIFailureCategory.MISSING_FILE],
             )
         ]
@@ -57,11 +64,21 @@ class FakeWorkspace:
     def parent_commit(self, _repo_path: Path, _ref: str):
         return "base-sha"
 
+    def tracked_file_at_ref(self, _repo_path: Path, path: str, ref: str):
+        return path == "client/package.json" and ref == "current-sha"
+
     def read_file_at_ref(self, _repo_path: Path, path: str, ref: str):
         versions = {
-            (".github/workflows/ci.yml", "failed-sha"): "working-directory: ./server",
-            (".github/workflows/ci.yml", "current-sha"): "working-directory: ./client",
+            (".github/workflows/ci.yml", "failed-sha"): (
+                "jobs:\n  frontend-build:\n    runs-on: ubuntu-latest\n    steps:\n"
+                "      - uses: actions/checkout@v4\n      - run: npm ci\n        working-directory: ./server"
+            ),
+            (".github/workflows/ci.yml", "current-sha"): (
+                "jobs:\n  frontend-build:\n    runs-on: ubuntu-latest\n    steps:\n"
+                "      - uses: actions/checkout@v4\n      - run: npm ci\n        working-directory: ./client"
+            ),
             ("client/package.json", "failed-sha"): '{"name": "client"}',
+            ("client/package.json", "current-sha"): '{"name": "client"}',
             ("backend/requirements.txt", "failed-sha"): "fastapi==1.0\n",
         }
         return versions.get((path, ref))
@@ -102,9 +119,16 @@ async def test_ci_service_persists_separate_historical_current_and_changed_evide
     assert context.workflow_evidence_ids
     assert context.changed_file_evidence_ids
     assert "client/package.json" in context.relevant_paths
-    assert [call["commit_sha"] for call in evidence.calls] == ["failed-sha", "failed-sha", "current-sha", "failed-sha"]
+    assert [call["commit_sha"] for call in evidence.calls] == [
+        "failed-sha",
+        "failed-sha",
+        "current-sha",
+        "current-sha",
+        "failed-sha",
+    ]
     assert evidence.calls[1]["sources"][0]["metadata"]["state"] == "failed_run"
     assert evidence.calls[2]["sources"][0]["metadata"]["state"] == "current"
+    assert evidence.calls[3]["sources"][0]["metadata"]["comparison"] == "working_directory_manifest"
     assert context.capsule_inputs["reproducibility"] == "partial"
     assert context.capsule_inputs["inputs"][0]["contentHash"]
 
@@ -138,9 +162,7 @@ async def test_ci_service_preserves_failed_test_identity_as_untrusted_evidence()
     )
 
     assert context.failed_test_identifiers == ["tests/test_login.py::test_login"]
-    assert evidence.calls[0]["sources"][0]["metadata"]["failed_test_identifiers"] == [
-        "tests/test_login.py::test_login"
-    ]
+    assert evidence.calls[0]["sources"][0]["metadata"]["failed_test_identifiers"] == ["tests/test_login.py::test_login"]
 
 
 @pytest.mark.asyncio
@@ -157,9 +179,7 @@ async def test_ci_service_includes_existing_manifest_for_dependency_failures():
                 )
             ]
 
-    service = CIInvestigationService(
-        actions=DependencyActions(), workspace=FakeWorkspace(), changes=FakeChanges()
-    )
+    service = CIInvestigationService(actions=DependencyActions(), workspace=FakeWorkspace(), changes=FakeChanges())
     evidence = FakeEvidence()
     service.evidence = evidence
 
@@ -237,9 +257,7 @@ async def test_ci_service_persists_bounded_comparable_run_history():
                 await self.get_workflow_run(),
             ]
 
-    service = CIInvestigationService(
-        actions=HistoricalActions(), workspace=FakeWorkspace(), changes=FakeChanges()
-    )
+    service = CIInvestigationService(actions=HistoricalActions(), workspace=FakeWorkspace(), changes=FakeChanges())
     evidence = FakeEvidence()
     service.evidence = evidence
 
@@ -414,3 +432,119 @@ async def test_unscoped_ci_editor_target_cannot_fall_back_to_another_patch_file(
     assert result["action"]["risk"] == "safe"
     assert "selected CI file" in result["action"]["summary"]
     assert "delivery_plan" not in result
+
+
+def test_tracked_manifest_uses_exact_git_tree_not_working_directory(tmp_path):
+    import subprocess
+
+    from app.services.workspace_service import WorkspaceService
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    git("config", "user.name", "Fixture")
+    git("config", "user.email", "fixture@example.invalid")
+    (tmp_path / "client").mkdir()
+    manifest = tmp_path / "client" / "package.json"
+    manifest.write_text('{"name":"fixture"}')
+    git("add", "client/package.json")
+    git("commit", "-qm", "initial fixture")
+    head = git("rev-parse", "HEAD")
+    # Uncommitted modifications must not change pinned tree observations.
+    manifest.unlink()
+    (tmp_path / "server").mkdir()
+    (tmp_path / "server" / "package.json").write_text("{}")
+    workspace = WorkspaceService()
+    assert workspace.tracked_file_at_ref(tmp_path, "client/package.json", head) is True
+    assert workspace.tracked_file_at_ref(tmp_path, "server/package.json", head) is False
+    assert workspace.tracked_file_at_ref(tmp_path, "client/package.json", "f" * 40) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "context",
+    [
+        {"incomplete": True},
+        {"run_id": 842, "applicability": "unknown_custom"},
+        {"run_id": 842, "applicability": "current", "head_sha": "a", "current_head_sha": "a"},
+    ],
+)
+async def test_ci_delivery_abstains_without_authoritative_current_evidence(context):
+    result = await AgentGraph()._generate_delivery({"ci_context": context, "timeline": []})
+    assert result["action"]["risk"] == "safe"
+    assert "delivery_plan" not in result
+
+
+@pytest.mark.asyncio
+async def test_ci_delivery_rejects_unbound_internal_evidence_ids():
+    context = {
+        "run_id": 842,
+        "applicability": "current",
+        "head_sha": "a",
+        "current_head_sha": "a",
+        "failed_jobs": [{"id": 17}],
+        "evidence_ids": ["fake"],
+        "workflow_evidence_ids": ["fake"],
+    }
+    result = await AgentGraph()._generate_delivery({"ci_context": context, "timeline": [], "evidence": []})
+    assert result["action"]["risk"] == "safe"
+    assert "delivery_plan" not in result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("wrong_owner", "remote_stale"), [(False, False), (True, False), (False, True)])
+async def test_ci_delivery_only_selects_candidates_for_matching_evidence(monkeypatch, wrong_owner, remote_stale):
+    graph = AgentGraph()
+    calls = []
+
+    async def current_head(*_args):
+        return None if remote_stale else "a"
+
+    monkeypatch.setattr(graph.workspace, "verified_ci_head", current_head)
+    monkeypatch.setattr(graph.patch_engine, "candidate_files", lambda *_: calls.append("selected") or [])
+    identity = {"userId": "owner", "sessionId": "session", "runId": "graph", "repositoryId": "owner/repo"}
+    context = {
+        "run_id": 842,
+        "applicability": "current",
+        "head_sha": "a",
+        "current_head_sha": "a",
+        "failed_jobs": [{"id": 17}],
+        "evidence_ids": ["log"],
+        "workflow_evidence_ids": ["wf"],
+        "workflow_path": ".github/workflows/ci.yml",
+    }
+    logs = {
+        **identity,
+        "id": "log",
+        "sourceType": "ci_log",
+        "excerpt": "npm ENOENT synthetic",
+        "commitSha": "a",
+        "metadata": {"workflow_run_id": 842, "job_id": 17, "head_sha": "a"},
+    }
+    if wrong_owner:
+        logs["userId"] = "foreign"
+    workflow = {
+        **identity,
+        "id": "wf",
+        "sourceType": "repo_file",
+        "commitSha": "a",
+        "path": context["workflow_path"],
+        "metadata": {"workflow_run_id": 842, "head_sha": "a", "state": "failed_run"},
+    }
+    state = {
+        "user_id": "owner",
+        "session_id": "session",
+        "run_id": "graph",
+        "repo_url": "owner/repo",
+        "ci_context": context,
+        "ci_run_id": 842,
+        "current_head_sha": "a",
+        "failed_run_sha": "a",
+        "ci_evidence_ids": ["log", "wf"],
+        "repo_path": "/fixture",
+        "timeline": [],
+        "evidence": [logs, workflow],
+    }
+    await graph._generate_delivery(state)
+    assert calls == ([] if wrong_owner or remote_stale else ["selected"])

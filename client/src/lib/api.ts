@@ -656,7 +656,7 @@ export const applyApprovedPatch = async (
   approvalId: string,
 ) => {
   const response = await API.post("/apply-patch", { slugId, approvalId });
-  return response.data as { result?: { pull_request_url?: string } };
+  return response.data as { result?: { status?: string; reason?: string; result?: { pull_request_url?: string } } };
 };
 
 export const streamDiagnostic = async (

@@ -56,8 +56,19 @@ def build_incident_export(*, incident: dict[str, Any], evidence: list[dict[str, 
     summary["id"] = str(incident["_id"])
     summary["evidenceIds"] = incident_evidence_ids(incident)
 
+    def safe_strings(value):
+        if isinstance(value, str):
+            return redactor.redact(value)
+        if isinstance(value, list):
+            return [safe_strings(item) for item in value]
+        if isinstance(value, dict):
+            return {key: safe_strings(item) for key, item in value.items()}
+        return value
+
     safe_evidence = []
     for record in evidence:
+        if str(record.get("id") or record.get("_id")) not in summary["evidenceIds"]:
+            continue
         safe_evidence.append(
             {
                 "id": str(record.get("id") or record.get("_id")),
@@ -78,8 +89,8 @@ def build_incident_export(*, incident: dict[str, Any], evidence: list[dict[str, 
         )
     return {
         "schemaVersion": "incident-export-v1",
-        "incident": summary,
-        "evidence": safe_evidence,
+        "incident": safe_strings(summary),
+        "evidence": safe_strings(safe_evidence),
         "notice": "Evidence is redacted and untrusted. This export cannot authorize a repository mutation.",
     }
 

@@ -44,6 +44,10 @@ type ChatInputProps = {
   isSessionReady: boolean;
   indexStatusMessage?: string | null;
   isDemo?: boolean;
+  backendBlocked?: boolean;
+  backendBlockMessage?: string;
+  healthFetching?: boolean;
+  onRetryHealth?: () => void;
 };
 
 const ChatInput = ({
@@ -65,13 +69,17 @@ const ChatInput = ({
   isSessionReady,
   indexStatusMessage,
   isDemo = false,
+  backendBlocked = false,
+  backendBlockMessage,
+  healthFetching = false,
+  onRetryHealth,
 }: ChatInputProps) => {
   const [value, setValue] = useState("");
   const [isConnectingGithub, setIsConnectingGithub] = useState(false);
   const { isReady: isTokenReady, hasToken } = useClerkApiToken();
   const isWorking = status === "submitted" || status === "streaming";
   const pendingApproval = approvals.find((approval) => approval.status === "pending" || !approval.status);
-  const canConnectGithub = isTokenReady && hasToken;
+  const canConnectGithub = isTokenReady && hasToken && !backendBlocked;
 
   const handleConnect = async () => {
     if (!canConnectGithub) {
@@ -89,6 +97,7 @@ const ChatInput = ({
   };
 
   const handleSubmit = () => {
+    if (backendBlocked) return;
     const trimmed = value.trim();
     if (!trimmed) {
       toast.error("Tell the agent what to inspect or build first");
@@ -117,10 +126,10 @@ const ChatInput = ({
               {pendingApproval.files?.map((file) => <details key={file.path} className="rounded-lg border border-amber-300/40 bg-amber-950/5 p-2 text-xs dark:border-amber-200/15 dark:bg-black/10"><summary className="cursor-pointer font-medium">Exact diff · {file.path}</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-amber-950/85 dark:text-amber-50/80">{file.unified_diff}</pre></details>)}
             </div>
             <div className="flex shrink-0 gap-2">
-              <Button size="sm" variant="secondary" onClick={() => onApprovalDecision(pendingApproval, "approve")} disabled={isDemo} aria-label={pendingApproval.deliveryPlanId ? "Approve the exact plan and create a draft pull request" : "Approve this action"}>
+              <Button size="sm" variant="secondary" onClick={() => onApprovalDecision(pendingApproval, "approve")} disabled={isDemo || backendBlocked} aria-label={pendingApproval.deliveryPlanId ? "Approve the exact plan and create a draft pull request" : "Approve this action"}>
                 {isDemo ? "Demo approval only" : pendingApproval.deliveryPlanId ? "Approve & Create Draft PR" : "Approve"}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => onApprovalDecision(pendingApproval, "reject")} disabled={isDemo} aria-label="Reject this proposed action">
+              <Button size="sm" variant="outline" onClick={() => onApprovalDecision(pendingApproval, "reject")} disabled={isDemo || backendBlocked} aria-label="Reject this proposed action">
                 Reject
               </Button>
             </div>
@@ -129,6 +138,10 @@ const ChatInput = ({
       ) : null}
 
       <div className="mx-auto flex max-w-5xl flex-col gap-3 rounded-3xl border border-border bg-card/80 p-3 shadow-2xl shadow-black/30">
+        {backendBlocked ? <div role="status" className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-xs text-amber-950 dark:text-amber-100">
+          <div className="max-w-3xl"><p className="font-semibold">{healthFetching ? "Checking workspace connection…" : "Repository operations unavailable"}</p><p className="mt-1">{backendBlockMessage}</p><p className="mt-1">No operation has been reported as successful. Retry manually after allowing the free service to recover; no background keepalive is started.</p></div>
+          <Button type="button" size="sm" variant="outline" disabled={healthFetching} onClick={onRetryHealth}>{healthFetching ? "Checking…" : "Retry connection"}</Button>
+        </div> : null}
         {indexStatusMessage ? <p className="rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-2 text-xs text-amber-900 dark:border-amber-300/20 dark:bg-amber-300/5 dark:text-amber-100">{indexStatusMessage}</p> : null}
         <Textarea
           value={value}
@@ -146,10 +159,10 @@ const ChatInput = ({
           <div className="flex flex-wrap items-center gap-2">
             {isGithubConnected ? (
               <>
-              <PromptInputSelect value={repo?.value ?? ""} onValueChange={onRepoChange} disabled={isFetchingRepos || repoOptions.length === 0}>
+              <PromptInputSelect value={repo?.value ?? ""} onValueChange={onRepoChange} disabled={backendBlocked || isFetchingRepos || repoOptions.length === 0}>
                 <PromptInputSelectTrigger className="h-10 min-w-72 border-border bg-background text-foreground hover:bg-muted">
                   <img src={githubLogo} alt="" className="mr-2 size-4" />
-                  <PromptInputSelectValue placeholder={isFetchingRepos ? "Loading repositories…" : repoOptions.length ? "Select repository" : "No repositories available"} />
+                  <PromptInputSelectValue placeholder={backendBlocked ? "Workspace connection unavailable" : isFetchingRepos ? "Loading repositories…" : repoOptions.length ? "Select repository" : "No repositories available"} />
                 </PromptInputSelectTrigger>
                 <PromptInputSelectContent className="border-border bg-popover text-popover-foreground">
                   {repoOptions.map((option) => (
@@ -159,7 +172,7 @@ const ChatInput = ({
                   ))}
                 </PromptInputSelectContent>
               </PromptInputSelect>
-              <Button type="button" variant="ghost" size="sm" onClick={onRefreshRepos} disabled={isFetchingRepos} className="text-muted-foreground hover:text-foreground">
+              <Button type="button" variant="ghost" size="sm" onClick={onRefreshRepos} disabled={backendBlocked || isFetchingRepos} className="text-muted-foreground hover:text-foreground">
                 {isFetchingRepos ? <Spinner className="size-4" /> : "Refresh"}
               </Button>
               </>
@@ -170,7 +183,7 @@ const ChatInput = ({
               </Button>
             )}
 
-            {isGithubConnected && repoLoadError ? (
+            {!backendBlocked && isGithubConnected && repoLoadError ? (
               <div className="basis-full flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-destructive" role="alert">
                 <span>Could not load repositories: {repoLoadError}</span>
                 <Button
@@ -185,14 +198,14 @@ const ChatInput = ({
                 </Button>
               </div>
             ) : null}
-            {isGithubConnected && !isFetchingRepos && !repoLoadError && repoOptions.length === 0 ? <p className="basis-full text-xs text-muted-foreground">GitHub returned no accessible repositories. Check the connected account and repository permissions, then refresh.</p> : null}
+            {!backendBlocked && isGithubConnected && !isFetchingRepos && !repoLoadError && repoOptions.length === 0 ? <p className="basis-full text-xs text-muted-foreground">GitHub returned no accessible repositories. Check the connected account and repository permissions, then refresh.</p> : null}
 
             <Button
               type="button"
               variant="outline"
               className="border-border bg-background text-foreground hover:bg-muted"
               onClick={onReindex}
-              disabled={isDemo || !repo || isReindexing}
+              disabled={isDemo || backendBlocked || !repo || isReindexing}
               title={!repo
                 ? "Select a repository before indexing it."
                 : !isSessionReady
@@ -218,7 +231,7 @@ const ChatInput = ({
                 Stop
               </Button>
             ) : null}
-            <Button onClick={handleSubmit} disabled={isDemo || !repo || isWorking} className="min-w-32" aria-label="Run repository investigation">
+            <Button onClick={handleSubmit} disabled={isDemo || backendBlocked || !repo || isWorking} className="min-w-32" aria-label="Run repository investigation">
               {isWorking ? <Spinner className="size-4" /> : <Terminal className="size-4" />}
               Run Agent
             </Button>

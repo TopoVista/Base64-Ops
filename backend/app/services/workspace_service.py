@@ -12,7 +12,7 @@ from urllib.parse import quote, urlparse, urlunparse
 from fastapi import HTTPException, status
 
 from app.core.config import get_settings
-from app.services.github_service import get_github_access_token, normalize_github_repository_url
+from app.services.github_service import get_github_access_token, github_api, normalize_github_repository_url
 
 SAFE_READ_COMMANDS = {
     "git status",
@@ -43,6 +43,64 @@ def branch_name_from_prompt(prompt: str | None) -> str:
 
 
 class WorkspaceService:
+    async def remote_branch_head(self, user_id: str, repo_url: str, branch: str) -> str | None:
+        """Resolve an authenticated exact branch tip; no cached local ref is authority."""
+        try:
+            owner, repository, _ = normalize_github_repository_url(repo_url)
+            if not branch or len(branch) > 240 or "\x00" in branch:
+                return None
+            response = await asyncio.wait_for(
+                github_api(user_id, "GET", f"/repos/{owner}/{repository}/branches/{quote(branch, safe='')}"),
+                timeout=15,
+            )
+            sha = (response.get("commit") or {}).get("sha") if isinstance(response, dict) else None
+            if response.get("name") != branch or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+                return None
+            return sha
+        except Exception:
+            return None
+
+    async def verified_ci_head(
+        self,
+        user_id: str,
+        repo_url: str,
+        branch: str,
+        repo_path: Path,
+        *,
+        require_checkout: bool = True,
+    ) -> str | None:
+        """Fetch immutable object if necessary, never silently treat stale workspace as current."""
+        sha = await self.remote_branch_head(user_id, repo_url, branch)
+        if not sha:
+            return None
+        try:
+            known = await asyncio.to_thread(self._run, ["git", "cat-file", "-t", sha], repo_path)
+            if not known["success"]:
+                _, _, canonical = normalize_github_repository_url(repo_url)
+                token = await get_github_access_token(user_id)
+                fetched = await asyncio.to_thread(
+                    self._run,
+                    ["git", "fetch", "--no-tags", "--depth", "1", self._with_token(canonical, token), sha],
+                    repo_path,
+                    20,
+                    token,
+                )
+                if not fetched["success"]:
+                    return None
+                known = await asyncio.to_thread(self._run, ["git", "cat-file", "-t", sha], repo_path)
+            if not known["success"] or known["output"].strip() != "commit":
+                return None
+            if require_checkout:
+                if self.head_commit(repo_path) != sha or self.current_branch(repo_path) != branch:
+                    return None
+                status = self.git_status(repo_path)
+                if not status["success"] or status["output"].strip():
+                    return None
+            # Avoid using a fetched ref if the remote advanced while resolving it.
+            return sha if await self.remote_branch_head(user_id, repo_url, branch) == sha else None
+        except Exception:
+            return None
+
     async def ensure_workspace(
         self,
         user_id: str,
@@ -112,9 +170,7 @@ class WorkspaceService:
         if self.head_commit(repo_path) == commit_sha:
             yield repo_path
             return
-        fetched = await asyncio.to_thread(
-            self._run, ["git", "fetch", "--depth", "1", "origin", commit_sha], repo_path
-        )
+        fetched = await asyncio.to_thread(self._run, ["git", "fetch", "--depth", "1", "origin", commit_sha], repo_path)
         if not fetched["success"]:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Repository revision is unavailable")
         parent = repo_path.parent.resolve()
@@ -133,9 +189,7 @@ class WorkspaceService:
         try:
             yield temporary_path
         finally:
-            await asyncio.to_thread(
-                self._run, ["git", "worktree", "remove", "--force", str(temporary_path)], repo_path
-            )
+            await asyncio.to_thread(self._run, ["git", "worktree", "remove", "--force", str(temporary_path)], repo_path)
             # A failed worktree removal may leave only this generated path.
             if temporary_path.exists() and temporary_path.parent.resolve() == parent:
                 shutil.rmtree(temporary_path, ignore_errors=True)
@@ -156,6 +210,24 @@ class WorkspaceService:
         normalized_path = relative_path.replace("\\", "/")
         result = self._run(["git", "show", f"{ref}:{normalized_path}"], cwd=repo_path)
         return result["output"] if result["success"] else None
+
+    def tracked_file_at_ref(self, repo_path: Path, relative_path: str, ref: str) -> bool | None:
+        """Check exact tracked regular-file existence; absent and unknown differ."""
+        self._safe_path(repo_path, relative_path)
+        if not re.fullmatch(r"[0-9a-fA-F]{40,64}", ref):
+            return None
+        normalized = relative_path.replace("\\", "/")
+        result = self._run(["git", "ls-tree", ref, "--", normalized], cwd=repo_path)
+        if not result["success"]:
+            return None
+        if not result["output"].strip():
+            return False
+        rows = result["output"].strip().splitlines()
+        if len(rows) != 1 or "\t" not in rows[0]:
+            return None
+        meta, path = rows[0].split("\t", 1)
+        mode = meta.split()[0]
+        return True if path == normalized and mode in {"100644", "100755"} else None
 
     def write_file(self, repo_path: Path, relative_path: str, content: str) -> dict[str, Any]:
         target = self._safe_path(repo_path, relative_path)
@@ -325,10 +397,7 @@ class WorkspaceService:
             if not go_module or not specifier.startswith(f"{go_module}/"):
                 return None
             package_path = specifier.removeprefix(f"{go_module}/")
-            matches = [
-                path for path in source_paths
-                if Path(path).parent.as_posix() == package_path
-            ]
+            matches = [path for path in source_paths if Path(path).parent.as_posix() == package_path]
             return matches[0] if len(matches) == 1 else None
 
         for source, file_path in source_paths.items():

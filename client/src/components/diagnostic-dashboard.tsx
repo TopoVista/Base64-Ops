@@ -93,7 +93,11 @@ export default function DiagnosticDashboard({ slugId, initialLog = "", initialPa
     setDeploying(true);
     try {
       const result = await applyApprovedPatch(slugId, approvalId);
-      toast.success(result.result?.pull_request_url ? "Draft pull request created." : "Approved delivery completed.");
+      if (result.result?.status === "success") {
+        toast.success("Approved draft pull request confirmed.");
+      } else {
+        toast.error(result.result?.reason ?? "Delivery was not confirmed. Inspect the outcome before retrying.");
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Approved patch could not be delivered.");
     } finally {

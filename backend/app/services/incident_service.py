@@ -383,9 +383,7 @@ def build_incident_diagnosis(context: Any) -> tuple[EvidenceStrength, str, str]:
     """
 
     evidence_count = (
-        len(context.evidence_ids)
-        + len(context.workflow_evidence_ids)
-        + len(context.changed_file_evidence_ids)
+        len(context.evidence_ids) + len(context.workflow_evidence_ids) + len(context.changed_file_evidence_ids)
     )
     if not context.evidence_ids:
         return (
@@ -400,10 +398,14 @@ def build_incident_diagnosis(context: Any) -> tuple[EvidenceStrength, str, str]:
             "Failure evidence was collected, but one or more required comparisons were unavailable.",
         )
     if context.workflow_evidence_ids and context.changed_file_evidence_ids:
-        return EvidenceStrength.SUPPORTED, "supported", (
-            "Actions failure evidence, workflow state, and "
-            f"{len(context.changed_file_evidence_ids)} correlated repository file(s) were collected. "
-            "The correlation is not proof of causation."
+        return (
+            EvidenceStrength.SUPPORTED,
+            "supported",
+            (
+                "Actions failure evidence, workflow state, and "
+                f"{len(context.changed_file_evidence_ids)} correlated repository file(s) were collected. "
+                "The correlation is not proof of causation."
+            ),
         )
     if evidence_count:
         return (
@@ -445,9 +447,7 @@ def build_structured_incident_diagnosis(context: Any) -> IncidentDiagnosis:
     )
 
 
-def incident_memory_candidate(
-    *, context: Any, diagnosis: IncidentDiagnosis
-) -> MemoryEntryCandidate | None:
+def incident_memory_candidate(*, context: Any, diagnosis: IncidentDiagnosis) -> MemoryEntryCandidate | None:
     """Build a conservative, evidence-gated historical incident summary.
 
     This deliberately records the *observed diagnosis*, not a claimed repair
@@ -479,12 +479,13 @@ def incident_memory_candidate(
             "historical": bool(getattr(context, "run_is_historical", False)),
         },
     )
+
+
 def incident_group_key(*, event: dict[str, Any], context: Any) -> str:
     """Return a conservative stable key for repeated evidence-equivalent failures."""
 
     failed_jobs = [
-        {"name": job.name, "failed_step": job.failed_step or ""}
-        for job in getattr(context, "failed_jobs", [])
+        {"name": job.name, "failed_step": job.failed_step or ""} for job in getattr(context, "failed_jobs", [])
     ]
     signature = {
         "repository_id": str(event["repositoryId"]),
@@ -502,9 +503,8 @@ def _flaky_signal(context: Any) -> str | None:
     """Return a conservative label only after mixed same-SHA execution history."""
 
     history = getattr(context, "history", None)
-    if (
-        getattr(history, "assessment", None) == "mixed_outcomes_same_sha"
-        and getattr(context, "failed_test_identifiers", [])
+    if getattr(history, "assessment", None) == "mixed_outcomes_same_sha" and getattr(
+        context, "failed_test_identifiers", []
     ):
         return "suspected"
     return None
@@ -619,10 +619,7 @@ class IncidentDispatchService:
         if not isinstance(jobs, list):
             return "not_requested"
         record = next(
-            (
-                item for item in jobs
-                if isinstance(item, dict) and str(item.get("automationId")) == automation_id
-            ),
+            (item for item in jobs if isinstance(item, dict) and str(item.get("automationId")) == automation_id),
             None,
         )
         if not record or record.get("status") == "queue_failed":
@@ -635,10 +632,7 @@ class IncidentDispatchService:
             return "failed"
         if job.get("status") == "completed":
             result = job.get("result") if isinstance(job.get("result"), dict) else {}
-            if (
-                result.get("indexedRevision") == event.get("headSha")
-                and result.get("snapshotStatus") == "ready"
-            ):
+            if result.get("indexedRevision") == event.get("headSha") and result.get("snapshotStatus") == "ready":
                 return "ready"
             return "failed"
         return "pending"
@@ -756,7 +750,13 @@ class IncidentDispatchService:
             str(session.get("defaultBranch") or "main"),
             str(event["headSha"]),
         ) as repo_path:
-            current_head_sha = self.workspace.head_commit(repo_path)
+            current_head_sha = await self.workspace.verified_ci_head(
+                str(automation["userId"]),
+                str(session["repoUrl"]),
+                str(session.get("defaultBranch") or "main"),
+                repo_path,
+                require_checkout=False,
+            )
             context = await self.ci_investigation.investigate_actions_run(
                 user_id=str(automation["userId"]),
                 repository_id=str(session["repoUrl"]),

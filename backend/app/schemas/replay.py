@@ -135,6 +135,12 @@ class ReplayDeliveryResult(ReplayPublicModel):
     commit_sha: str | None = None
     pull_request_number: int | None = None
     pull_request_url: str | None = None
+    expected_base_sha: str | None = None
+    observed_pr_base_sha: str | None = None
+    observed_pr_head_sha: str | None = None
+    branch_push_attempted: bool | None = None
+    branch_push_confirmed: bool | None = None
+    pr_request_attempted: bool | None = None
     validation_results: list[ReplayValidationResult] = Field(default_factory=list)
     created_at: str | None = None
 
