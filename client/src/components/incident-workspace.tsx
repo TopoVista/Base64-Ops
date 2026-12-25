@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { IncidentAttemptTimeline } from "./attempt-timeline";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, FileSearch, GitCommitHorizontal, GitPullRequest, ShieldCheck } from "lucide-react";
@@ -25,11 +26,12 @@ function EvidenceExcerpt({ item }: { item: EvidenceItem }) {
   </article>;
 }
 
-export function IncidentWorkspaceView({ data, onDecision, busyId, message }: {
+export function IncidentWorkspaceView({ data, onDecision, busyId, message, attemptTimeline }: {
   data: SingleSessionResponse;
   onDecision: (request: OrdinaryDecision) => void;
   busyId?: string | null;
   message?: string | null;
+  attemptTimeline?: ReactNode;
 }) {
   const s = data.commandCenter;
   const ci = s?.ci;
@@ -74,6 +76,7 @@ export function IncidentWorkspaceView({ data, onDecision, busyId, message }: {
           <p className="mt-2 text-sm leading-6 text-muted-foreground">{ci?.applicability_reason ?? s?.investigation?.summary ?? "No persisted diagnosis is available. Begin by inspecting the repository's failed run."}</p>
           {ci?.failed_jobs?.length ? <ul className="mt-3 space-y-1 text-sm">{ci.failed_jobs.map((job,i)=><li key={`${job.name}-${i}`} className="break-words">{job.name}{job.failed_step ? ` · ${job.failed_step}` : ""}</li>)}</ul> : null}
           {(ci?.limitations ?? []).length ? <details className="mt-3 rounded-lg border border-amber-500/30 p-3 text-sm"><summary className="cursor-pointer font-medium">Evidence limitations ({ci?.limitations.length})</summary><ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">{ci?.limitations.map((item,i)=><li key={i}>{item}</li>)}</ul></details> : null}
+          {attemptTimeline}
           <div className="mt-4 grid gap-2 sm:grid-cols-2">{activeEvidence.slice(0,4).map(item=><EvidenceExcerpt key={item.id} item={item}/>)}</div>
           <p className="mt-2 text-xs text-muted-foreground">{activeEvidence.length ? `Showing ${Math.min(4,activeEvidence.length)} of ${activeEvidence.length} selected evidence items.` : "No evidence for the selected scope. Do not infer a fix from missing logs."}</p>
           <div className="mt-4 flex flex-wrap gap-2"><Link to={`${base}/pipelines`} className={link}>Inspect failed run <ArrowUpRight className="size-4" aria-hidden="true"/></Link><Link to={`${base}/investigation`} className={link}>All evidence and hypotheses</Link></div>
@@ -124,5 +127,5 @@ export function IncidentWorkspace({ data }: { data: SingleSessionResponse }) {
     },
     onError:(error)=>setMessage(error instanceof Error ? error.message : "The approval was not confirmed. Refresh before retrying."),
   });
-  return <IncidentWorkspaceView data={data} busyId={decision.isPending ? decision.variables?.approval.id : null} message={message} onDecision={request=>{if(!decision.isPending){setMessage(null);decision.mutate(request)}}}/>;
+  return <IncidentWorkspaceView data={data} attemptTimeline={<IncidentAttemptTimeline data={data}/>} busyId={decision.isPending ? decision.variables?.approval.id : null} message={message} onDecision={request=>{if(!decision.isPending){setMessage(null);decision.mutate(request)}}}/>;
 }

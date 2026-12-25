@@ -123,11 +123,17 @@ async def ci_attempt_history(
     run_id: int = Query(gt=0),
     sha: str = Query(min_length=40, max_length=40),
     attempt: list[int] = Query(min_length=1, max_length=5),
+    expected_owner_id: str | None = Query(default=None, min_length=1, max_length=128),
+    expected_session_id: str | None = Query(default=None, min_length=1, max_length=128),
+    expected_incident_id: str | None = Query(default=None, min_length=1, max_length=128),
     user: dict = Depends(get_current_user),
 ) -> dict:
     """Only explicit reads for the selected incident; no cached or written results."""
     response.headers["Cache-Control"] = "no-store"
-    return await read_attempt_history(user["_id"], slug_id, run_id, sha, attempt)
+    return await read_attempt_history(
+        user["_id"], slug_id, run_id, sha, attempt, expected_owner_id=expected_owner_id,
+        expected_session_id=expected_session_id, expected_incident_id=expected_incident_id,
+    )
 
 
 @router.get("/{slug_id}/rag/sources")

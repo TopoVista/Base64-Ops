@@ -61,10 +61,11 @@ def fixture(monkeypatch, responses, *, incident=None, second=None, authorized="9
     app.include_router(session.router)
     app.dependency_overrides[session.get_current_user] = lambda: {"_id": "owner"}
 
-    def fetch(attempts=(6, 7), sha=SHA, run=10):
+    def fetch(attempts=(6, 7), sha=SHA, run=10, bound=None):
         with TestClient(app) as client:
             return client.get("/slug/ci/attempt-history",
-                              params=[("run_id", run), ("sha", sha), *[("attempt", n) for n in attempts]])
+                              params=[("run_id", run), ("sha", sha), *[("attempt", n) for n in attempts],
+                                      *(bound or {}).items()])
 
     return fetch, calls, scope, authorize
 
@@ -265,3 +266,18 @@ def test_same_redacted_or_truncated_name_not_exact_duplicate(monkeypatch):
     assert attempt["unknown_records"] == 2
     assert attempt["jobs"] == [{"job_id": 2, "name": "build-2", "conclusion": "success"}]
     assert result["mixed_observed_success_failure"] is False
+
+
+def test_browser_expected_scope_rejected_before_provider_reads(monkeypatch):
+    expected = {"expected_owner_id": "owner", "expected_session_id": "s", "expected_incident_id": "local"}
+    payload = {PREFIX: meta(), f"{PREFIX}/attempts/7": meta(7),
+               (f"{PREFIX}/attempts/7/jobs", 1): envelope([])}
+    for mismatch in ({"expected_owner_id": "other"}, {"expected_session_id": "old"},
+                     {"expected_incident_id": "old"}, {"expected_incident_id": None}):
+        fetch, calls, _, authorize = fixture(monkeypatch, payload)
+        assert fetch((7,), bound={**expected, **mismatch}).status_code in {409, 422}
+        assert calls == []
+        authorize.assert_not_awaited()
+    fetch, calls, *_ = fixture(monkeypatch, payload)
+    assert fetch((7,), bound=expected).status_code == 200
+    assert len(calls) == 3

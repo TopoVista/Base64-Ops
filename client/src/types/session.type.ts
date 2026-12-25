@@ -8,6 +8,7 @@ export type SessionRecord = {
   boxId: string | null;
   repoUrl: string;
   repoName: string;
+  repositoryId?: string;
   defaultBranch: string | null;
   branchName: string | null;
   repoInitializedAt?: string | null;

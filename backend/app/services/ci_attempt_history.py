@@ -172,15 +172,28 @@ async def _attempt(user_id: str, *, prefix: str, repo_id: str, repo_name: str, r
     return result
 
 
-async def read_attempt_history(user_id: str, slug_id: str, run_id: int, sha: str, attempts: list[int]) -> dict:
+async def read_attempt_history(
+    user_id: str, slug_id: str, run_id: int, sha: str, attempts: list[int], *,
+    expected_owner_id: str | None = None, expected_session_id: str | None = None,
+    expected_incident_id: str | None = None,
+) -> dict:
     """Scope an explicit attempt selection to the saved current incident and current OAuth repository."""
     if not _positive_int(run_id) or not _SHA.fullmatch(sha) or not 1 <= len(attempts) <= MAX_ATTEMPTS or (
         any(not _positive_int(n) for n in attempts) or len(set(attempts)) != len(attempts)
     ):
         raise HTTPException(status_code=400, detail="Select one to five distinct positive attempt numbers.")
+    # The browser can hold an earlier owner/session/incident while its auth
+    # token is changing. When a bound request is supplied, never fetch under
+    # a different identity even if it happens to have the same slug/run/SHA.
+    expected_scope = (expected_owner_id, expected_session_id, expected_incident_id)
+    bound = any(value is not None for value in expected_scope)
+    if bound and (not all(expected_scope) or expected_owner_id != user_id):
+        raise HTTPException(status_code=409, detail="Selected attempt scope changed. Refresh the workspace.")
     session = await get_db().sessions.find_one({"userId": user_id, "slugId": slug_id})
     if not session:
         raise HTTPException(status_code=404, detail="Session not found.")
+    if bound and session["_id"] != expected_session_id:
+        raise HTTPException(status_code=409, detail="Selected attempt scope changed. Refresh the workspace.")
     lookup = {"userId": user_id, "sessionId": session["_id"]}
     incident = await get_db().investigations.find_one(lookup, sort=[("createdAt", -1)])
     ci = incident.get("ci") if isinstance(incident, dict) else None
@@ -188,6 +201,7 @@ async def read_attempt_history(user_id: str, slug_id: str, run_id: int, sha: str
         not isinstance(ci, dict) or not _positive_int(ci.get("run_id"))
         or ci["run_id"] != run_id or ci.get("head_sha") != sha
         or not isinstance(incident.get("runId"), str) or not incident["runId"]
+        or (bound and incident["runId"] != expected_incident_id)
     ):
         raise HTTPException(status_code=409, detail="Selected incident changed. Refresh before reading attempts.")
     try:
