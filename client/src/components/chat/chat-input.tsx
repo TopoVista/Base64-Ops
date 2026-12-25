@@ -3,6 +3,7 @@ import { connectGithub } from "@/lib/api";
 import githubLogo from "@/assets/github.svg";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
+import { LocalDictation } from "../local-dictation";
 import { Spinner } from "../ui/spinner";
 import {
   PromptInputSelect,
@@ -140,6 +141,12 @@ const ChatInput = ({
               handleSubmit();
             }
           }}
+        />
+
+        <LocalDictation
+          key={JSON.stringify([repo?.value, branchName, isWorking, isDemo, Boolean(pendingApproval)])}
+          disabled={isWorking || isDemo || Boolean(pendingApproval)}
+          onTranscript={(text) => setValue((draft) => draft + (draft && !/\s$/.test(draft) ? " " : "") + text)}
         />
 
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
