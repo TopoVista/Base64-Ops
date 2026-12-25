@@ -37,9 +37,9 @@ const steps = [
       "Applying changes updates only this local review draft. GitHub is untouched.",
   },
   {
-    title: "Delivery verified",
+    title: "Simulated delivery · unverified",
     caption:
-      "An approval-bound branch and draft PR are created, then Actions remains the final verifier.",
+      "This fictional final step illustrates a draft review record. No delivery or CI result is verified.",
   },
 ] as const;
 
@@ -172,9 +172,7 @@ export default function DemoPage() {
               Playground
             </p>
             <p className="mt-1 text-xs text-slate-400">
-              Click through a complete evidence → diff → approval → delivery
-              loop. This is a deterministic fixture: it never reads GitHub or
-              changes a repository.
+              Explore five simulated review stages. This is a deterministic fixture: it never reads GitHub, changes a repository, creates a pull request, or verifies CI.
             </p>
           </div>
           <button
@@ -416,13 +414,11 @@ export default function DemoPage() {
                           onClick={() => select(4)}
                           className="mt-5 inline-flex items-center gap-2 rounded bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-300"
                         >
-                          <GitPullRequest className="size-4" /> Push approved
-                          repair
+                          <GitPullRequest className="size-4" /> Show simulated delivery
                         </button>
                       ) : (
                         <span className="mt-5 inline-flex items-center gap-2 rounded border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-xs font-semibold text-emerald-200">
-                          <CheckCircle2 className="size-4" /> Draft PR created ·
-                          CI queued
+                          <CheckCircle2 className="size-4" /> Fictional draft record · CI unverified
                         </span>
                       )}
                     </div>
@@ -442,7 +438,7 @@ export default function DemoPage() {
               <div className="mt-4 space-y-4 text-xs">
                 <div>
                   <p className="font-semibold text-slate-100">
-                    Current incident
+                    Fictional incident
                   </p>
                   <p className="mt-1 text-slate-400">
                     Frontend CI · run #842
@@ -453,7 +449,7 @@ export default function DemoPage() {
                 <div>
                   <p className="font-semibold text-slate-100">Applicability</p>
                   <p className="mt-1 text-emerald-300">
-                    Still present on current HEAD
+                    Recorded fixture only; current HEAD not checked
                   </p>
                 </div>
                 <div>
@@ -466,7 +462,7 @@ export default function DemoPage() {
                       {active >= 2 ? "✓" : "○"} Exact one-file diff
                     </li>
                     <li className={active >= 3 ? "text-emerald-300" : ""}>
-                      {active >= 3 ? "✓" : "○"} Approval-bound delivery
+                      {active >= 3 ? "✓" : "○"} Simulated delivery stage
                     </li>
                   </ol>
                 </div>
@@ -474,8 +470,7 @@ export default function DemoPage() {
                   <strong className="text-slate-200">
                     Why Base64 is different:
                   </strong>{" "}
-                  it connects a failure to one exact, validated change and
-                  records what happens after delivery.
+                  this fixture illustrates how a recorded failure can be linked to a reviewable proposal. It does not establish successful delivery or a passing CI result.
                 </div>
               </div>
             </aside>
