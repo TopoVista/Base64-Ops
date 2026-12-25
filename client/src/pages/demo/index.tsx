@@ -31,7 +31,7 @@ export default function DemoPage() {
   const reachedReview = state.stage !== "evidence";
   const reachedOutcome = state.stage === "outcome";
   return (
-    <main className="min-h-dvh bg-[#090d16] px-4 py-5 text-slate-100 sm:px-8 sm:py-8">
+    <main className="casefile-demo min-h-dvh bg-[#090d16] px-4 py-5 text-slate-100 sm:px-8 sm:py-8">
       <div className="mx-auto max-w-[1120px]">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-700 pb-5">
           <div>
