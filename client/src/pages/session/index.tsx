@@ -28,6 +28,7 @@ import {
   updateSessionDeliveryCommitMessage,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { evidenceCount, filterHistory, selectComparableRuns, summarizeHistory, type HistoryKind, type HistoryEvidence } from "@/lib/run-history-view";
 import type { EvidenceItem } from "@/types/agent.type";
 import type { SingleSessionResponse } from "@/types/session.type";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1141,6 +1142,21 @@ function History({ data }: { data: SingleSessionResponse }) {
     queryFn: () => getSessionRunHistory(data.session.slugId),
     retry: false,
   });
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<HistoryKind>("all");
+  const [evidence, setEvidence] = useState<HistoryEvidence>("all");
+  const [selection, setSelection] = useState<{scope: string; ids: string[]}>({scope: data.session.slugId, ids: []});
+  const loadedRuns = history.isSuccess ? history.data.runs : [];
+  const summary = summarizeHistory(loadedRuns);
+  const visibleRuns = filterHistory(loadedRuns, { query, kind, evidence });
+  const selectedIds = selection.scope === data.session.slugId
+    ? selection.ids.filter(id => loadedRuns.some(run => run.run_id === id)) : [];
+  const comparison = selectComparableRuns(loadedRuns, selectedIds);
+  const toggle = (id: string) => {
+    const ids = selectedIds.includes(id) ? selectedIds.filter(current => current !== id) :
+      selectedIds.length < 2 ? [...selectedIds, id] : selectedIds;
+    setSelection({scope: data.session.slugId, ids});
+  };
   return (
     <>
       <PageTitle
@@ -1176,8 +1192,52 @@ function History({ data }: { data: SingleSessionResponse }) {
               </button>
             </Empty>
           ) : history.data?.runs.length ? (
-            <ol className="divide-y divide-border rounded-lg border border-border">
-              {history.data.runs.map((run) => (
+              <>
+                <p className="mb-3 text-xs text-muted-foreground" aria-live="polite">
+                  Showing {visibleRuns.length} of {summary.loaded} loaded records (server limit {history.data.limit}).
+                  Recorded evidence: {summary.withEvidence} with items, {summary.noEvidence} with zero, {summary.unknownEvidence} count unavailable.
+                  Counts describe only this returned page.
+                </p>
+                <div className="mb-4 grid gap-3 sm:grid-cols-3">
+                  <label className="text-xs font-medium">Find a saved run
+                    <input type="search" value={query} onChange={event => setQuery(event.target.value)}
+                      placeholder="Title, status or run ID" className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm"/>
+                  </label>
+                  <label className="text-xs font-medium">Record kind
+                    <select value={kind} onChange={event => setKind(event.target.value as HistoryKind)} className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm">
+                      <option value="all">All kinds</option><option value="ci">CI</option><option value="investigation">Investigation</option><option value="delivery">Delivery</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-medium">Recorded evidence
+                    <select value={evidence} onChange={event => setEvidence(event.target.value as HistoryEvidence)} className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm">
+                      <option value="all">Any count</option><option value="with-evidence">Has items</option><option value="no-evidence">Zero items</option><option value="unknown">Unavailable count</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <p>Select two saved records to compare their metadata; this does not execute or establish a fix.</p>
+                  {selectedIds.length > 0 && <button type="button" onClick={() => setSelection({scope: data.session.slugId, ids: []})} className="underline">Clear comparison ({selectedIds.length}/2)</button>}
+                </div>
+                {comparison && <section aria-label="Saved run comparison" className="mb-4 rounded-lg border border-border p-3">
+                  <h3 className="mb-2 text-sm font-semibold">Recorded metadata comparison</h3>
+                  <p className="mb-3 text-xs text-muted-foreground">These are independent saved observations; a difference does not prove causation or successful delivery.</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {comparison.map(run => <article key={run.run_id} className="min-w-0 rounded-md bg-muted/40 p-3 text-sm">
+                      <h4 className="break-words font-medium">{run.title}</h4>
+                      <dl className="mt-2 grid grid-cols-2 gap-1 text-xs">
+                        <dt>Record kind</dt><dd>{label(run.kind)}</dd>
+                        <dt>Recorded status</dt><dd>{label(run.status)}</dd>
+                        <dt>Timestamp</dt><dd>{formatHistoricalTimestamp(run.created_at)}</dd>
+                        <dt>Evidence items</dt><dd>{evidenceCount(run) ?? "Unavailable"}</dd>
+                        <dt>Trace</dt><dd>{run.has_trace ? "Recorded" : "Not recorded"}</dd>
+                        <dt>Delivery status</dt><dd>{label(run.delivery_status)}</dd>
+                      </dl>
+                    </article>)}
+                  </div>
+                </section>}
+                {!visibleRuns.length ? <Empty>No loaded records match these filters.</Empty> :
+                <ol className="divide-y divide-border rounded-lg border border-border">
+                  {visibleRuns.map((run) => (
                 <li
                   key={run.run_id}
                   className="flex flex-wrap items-center justify-between gap-3 p-3"
@@ -1208,6 +1268,12 @@ function History({ data }: { data: SingleSessionResponse }) {
                       {!run.has_trace ? " · snapshot replay" : ""}
                     </p>
                   </div>
+                  <label className="inline-flex shrink-0 items-center gap-2 text-xs">
+                    <input type="checkbox" checked={selectedIds.includes(run.run_id)}
+                      disabled={!selectedIds.includes(run.run_id) && selectedIds.length >= 2}
+                      onChange={() => toggle(run.run_id)} aria-label={`Compare saved run ${run.title} ${run.run_id}`}/>
+                    Compare
+                  </label>
                   <Link
                     className="shrink-0 text-sm text-primary hover:underline"
                     to={`/dev/runs/${run.run_id}`}
@@ -1216,7 +1282,8 @@ function History({ data }: { data: SingleSessionResponse }) {
                   </Link>
                 </li>
               ))}
-            </ol>
+                </ol>}
+              </>
           ) : (
             <Empty>
               No replayable runs have been persisted for this session yet.
