@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   Check,
-  ChevronRight,
   FileCode2,
   FileSearch,
   GitBranch,
@@ -49,10 +48,9 @@ function RepairPreview() {
   const active = previewSteps[activeStep];
 
   return (
-    <section className="repair-preview" aria-label="Base64 Ops repair workflow preview">
+    <section className="repair-preview" data-stage={active.label.toLowerCase()} aria-label="Base64 Ops repair workflow preview">
       <div className="preview-topbar">
-        <span className="window-dots" aria-hidden="true"><i /><i /><i /></span>
-        <span className="preview-product"><img src={logo} alt="" /> Base64 Ops</span>
+        <span className="preview-product"><img src={logo} alt="" /> Example case file</span>
         <span className="preview-repo"><GitBranch size={13} /> acme/web-platform <b>main</b></span>
       </div>
       <div className="preview-main">
@@ -82,16 +80,16 @@ function RepairPreview() {
             <span>workflow command exited with code 1</span>
           </div>
           <div className="preview-evidence">
-            <div><FileSearch size={16} /><span><strong>CI log</strong><small>failed step</small></span><ChevronRight size={15} /></div>
-            <div><FileCode2 size={16} /><span><strong>Workflow @ abc1234</strong><small>working directory</small></span><ChevronRight size={15} /></div>
-            <div><GitBranch size={16} /><span><strong>Repository path</strong><small>client/package.json</small></span><ChevronRight size={15} /></div>
+            <div><FileSearch size={16} /><span><strong>CI log</strong><small>failed step</small></span></div>
+            <div><FileCode2 size={16} /><span><strong>Workflow @ abc1234</strong><small>working directory</small></span></div>
+            <div><GitBranch size={16} /><span><strong>Repository path</strong><small>client/package.json</small></span></div>
           </div>
           <div className="preview-diff">
             <div className="diff-header"><span>Proposed change</span><span>1 file</span></div>
             <code><i>−</i> working-directory: ./server</code>
             <code><b>+</b> working-directory: ./client</code>
           </div>
-          <div className="preview-approval">
+          <div className="preview-approval" aria-live="polite">
             <div><ShieldCheck size={18} /><span><strong>{active.title}</strong><small>{active.body}</small></span></div>
             <button type="button" onClick={() => setActiveStep((current) => (current + 1) % previewSteps.length)}>
               Next preview stage <ArrowRight size={15} />
