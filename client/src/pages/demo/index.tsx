@@ -41,7 +41,7 @@ export default function DemoPage() {
           </div>
           <a href="/" className={buttonClass + " border border-slate-700 text-slate-200"}><ChevronLeft className="size-4" aria-hidden="true" /> Product overview</a>
         </header>
-        <p className="mt-4 rounded-md border border-cyan-400/30 bg-cyan-400/5 px-3 py-2 text-xs leading-5 text-cyan-100"><strong>Synthetic fixture.</strong> All revisions and outcomes below are illustrative. This page never connects GitHub, invokes a model, pushes a branch, or runs CI.</p>
+        <p className="mt-4 rounded-md border border-cyan-400/30 bg-cyan-400/5 px-3 py-2 text-xs leading-5 text-cyan-100"><strong>Synthetic fixture.</strong> All revisions and outcomes below are illustrative. This page never connects GitHub, invokes a model, pushes a branch, or runs CI. No delivery or recovery is verified.</p>
 
         <section className="mt-5" aria-labelledby="scenario-heading">
           <h2 id="scenario-heading" className="text-sm font-semibold">Choose the incident</h2>
@@ -95,10 +95,10 @@ export default function DemoPage() {
                 {outcomeOptions.map(option => <button key={option.id} type="button" aria-pressed={state.outcome===option.id} onClick={()=>dispatch({type:"outcome",outcome:option.id})} className={buttonClass+" border "+(state.outcome===option.id?"border-cyan-400 bg-cyan-400/10 text-cyan-100":"border-slate-700 text-slate-300")}>{option.title}</button>)}
               </div>
               <div aria-live="polite" className="mt-4 rounded-md border border-slate-700 bg-slate-950 p-4">
-                <p className={"text-xs font-bold uppercase tracking-wide "+(state.outcome==="exact"?"text-cyan-200":"text-amber-200")}>{state.outcome==="exact"?"Illustration: exact delivery response":"Illustration: partial outcome"}</p>
+                <p className={"text-xs font-bold uppercase tracking-wide "+(state.outcome==="exact"?"text-cyan-200":"text-amber-200")}>{state.outcome==="exact"?"Illustration: matching revision response":"Illustration: partial outcome"}</p>
                 <p className="mt-2 text-sm leading-6">{state.outcome==="exact"?"Returned base and head would match the approved revision and candidate. The next step would be reading CI for that exact head.":state.outcome==="stale"?"The returned PR base differs from the approved base. Record the mismatch, stop, and inspect remote effects. Do not blindly retry.":"The push may have reached the remote, but no acknowledgment was received. Preserve the attempted branch and commit; no PR request follows."}</p>
                 <dl className="mt-4 grid gap-3 sm:grid-cols-2"><Revision label="Expected base" sha={FAILED_SHA}/><Revision label="Illustrative returned base" sha={state.outcome==="unconfirmed"?null:state.outcome==="stale"?FIXED_SHA:FAILED_SHA}/><Revision label="Candidate SHA" sha={CANDIDATE_SHA}/><Revision label="Illustrative returned head" sha={state.outcome==="unconfirmed"?null:CANDIDATE_SHA}/></dl>
-                <p className="mt-4 border-t border-slate-700 pt-3 text-sm font-semibold text-slate-200">Actual GitHub status: not contacted. No branch, draft PR, or CI run created.</p>
+                <p className="mt-4 border-t border-slate-700 pt-3 text-sm font-semibold text-slate-200">Actual GitHub status: not contacted. No branch, draft PR, or CI run created. Recovery not verified.</p>
               </div>
               <button type="button" className={buttonClass+" mt-4 border border-slate-600"} onClick={()=>dispatch({type:"reset"})}>Reset this fixture</button>
             </div>}
@@ -107,7 +107,7 @@ export default function DemoPage() {
           <aside aria-label="Evidence and approval details" className="min-w-0 rounded-xl border border-slate-700 bg-slate-900 p-4">
             <h2 className="text-sm font-semibold">Revision provenance</h2>
             <p className="mt-1 text-xs leading-5 text-slate-400">Fictional 40-character SHAs, shown in full.</p>
-            <dl className="mt-4 space-y-3"><Revision label="Failed run SHA" sha={FAILED_SHA}/><Revision label="Failed workflow source SHA" sha={FAILED_SHA}/><Revision label="Remote branch SHA" sha={fixture.remoteSha}/></dl>
+            <dl className="mt-4 space-y-3"><Revision label="Failed run SHA" sha={FAILED_SHA}/><Revision label="Failed workflow source SHA" sha={FAILED_SHA}/><Revision label="Snapshot branch SHA" sha={fixture.remoteSha}/></dl>
             <div className="mt-5 border-t border-slate-700 pt-4"><h2 className="text-sm font-semibold">Scope & gate</h2>
               <ul className="mt-3 space-y-3 text-xs leading-5 text-slate-300">
                 <li className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-cyan-300" aria-hidden="true"/> Failed job and missing-path evidence supplied.</li>

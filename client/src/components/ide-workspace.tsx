@@ -14,6 +14,7 @@ import { DiffViewer } from "@/components/diff-viewer";
 import { SourceReviewEditor } from "@/components/source-review-editor";
 import { getSessionGitDiff, getSessionGitStatus } from "@/lib/api";
 import { historicalDeliveryStatus, normalizeDeliverySnapshot } from "@/lib/delivery-contract";
+import { recordedProposalLabel } from "@/lib/incident-display-status";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/theme-provider";
 import type {
@@ -807,7 +808,7 @@ function CIBanner({ ci, relevantPaths, selectedPath, onJumpToFile, onGeneratePro
         </div>
         <div className="shrink-0">
           {proposalReady ? (
-            <span className="inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-[11px] font-semibold" style={{ borderColor: "var(--ide-success-border)", background: "var(--ide-success-bg)", color: "var(--ide-success-fg)" }}>✓ Proposal ready</span>
+            <span className="inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-[11px] font-semibold" style={{ borderColor: "var(--ide-border2)", background: "var(--ide-bg3)", color: "var(--ide-fg)" }}>{recordedProposalLabel(repairBlockedReason)}</span>
           ) : (
             <button type="button" onClick={onGenerateProposal} disabled={generatingProposal || !ciProposalAvailable}
               className={cn("flex items-center gap-1.5 rounded px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50", !ciProposalAvailable && "cursor-not-allowed")}

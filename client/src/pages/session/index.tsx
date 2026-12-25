@@ -1,5 +1,6 @@
 import ChatInterface from "@/components/chat";
 import { DeliveryCompatibilityNotice } from "@/components/delivery-compatibility-notice";
+import { evidenceRetentionLabel, investigationLimitLabel } from "@/lib/incident-display-status";
 import { IncidentWorkspace } from "@/components/incident-workspace";
 import { approvalOutcome, historicalDeliveryStatus } from "@/lib/delivery-contract";
 import { Badge } from "@/components/ui/badge";
@@ -300,9 +301,9 @@ function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
                     {ci.workflow_name ?? "GitHub Actions"} · run #{ci.run_id}
                   </p>
                   <p className="mt-1 text-muted-foreground">
-                    Run SHA{" "}
+                    Failed run SHA{" "}
                     <span className="font-mono">{shortSha(ci.head_sha)}</span> ·
-                    Current SHA{" "}
+                    Last recorded comparison SHA{" "}
                     <span className="font-mono">
                       {shortSha(ci.current_head_sha)}
                     </span>
@@ -343,8 +344,7 @@ function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
               </div>
             ) : (
               <Empty>
-                Logs are not available for this run, or no bounded redacted
-                failure window was retained.
+                Failure excerpt unavailable. A bounded failure window may not have been retained; the snapshot does not establish why.
               </Empty>
             )}
           </Panel>
@@ -503,7 +503,7 @@ function Investigation({ data }: { data: SingleSessionResponse }) {
                 {s.evidence.length === 1 ? "" : "s"} supports this run.
               </p>
             ) : (
-              <Empty>No evidence retained.</Empty>
+              <Empty>{evidenceRetentionLabel(s?.evidence)}</Empty>
             )}
           </Panel>
           <Panel title="Limitations" icon={AlertTriangle}>
@@ -515,7 +515,7 @@ function Investigation({ data }: { data: SingleSessionResponse }) {
               </ul>
             ) : (
               <p className="text-sm text-muted-foreground">
-                No limitations were recorded.
+                {investigationLimitLabel(i)}
               </p>
             )}
           </Panel>
