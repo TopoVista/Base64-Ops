@@ -72,11 +72,11 @@ function RepairPreview() {
         <div className="preview-content">
           <div className="preview-incident">
             <div className="failure-mark">!</div>
-            <div><strong>Frontend CI failed</strong><span>GitHub Actions · build-and-test · run #842</span></div>
-            <time>2m ago</time>
+            <div><strong>Frontend CI failed</strong><span>GitHub Actions · frontend-build · run #842</span></div>
+            <span className="ml-auto">Synthetic example</span>
           </div>
           <div className="preview-log" aria-label="Failed CI excerpt">
-            <span>$ npm run build</span>
+            <span>$ npm ci</span>
             <span>npm ERR! code ENOENT</span>
             <b>npm ERR! /repo/server/package.json</b>
             <span>workflow command exited with code 1</span>
@@ -94,7 +94,7 @@ function RepairPreview() {
           <div className="preview-approval">
             <div><ShieldCheck size={18} /><span><strong>{active.title}</strong><small>{active.body}</small></span></div>
             <button type="button" onClick={() => setActiveStep((current) => (current + 1) % previewSteps.length)}>
-              Review and approve <ArrowRight size={15} />
+              Next preview stage <ArrowRight size={15} />
             </button>
           </div>
         </div>
@@ -130,9 +130,9 @@ function WorkflowBand() {
           </article>
         ))}
         <div className="workflow-approval-card">
-          <div><strong>Approval</strong><span><Check size={14} /> verified safe</span></div>
+          <div><strong>Approval</strong><span><Check size={14} /> Illustrative status</span></div>
           <p>Only <code>.github/workflows/ci.yml</code></p>
-          <button type="button">Approve change <ArrowRight size={14} /></button>
+          <p>Awaiting review (example)</p>
         </div>
       </div>
     </section>
@@ -185,7 +185,7 @@ export default function LandingPage() {
             <span className="feature-number">01</span>
             <h3>Anchor the failure.</h3>
             <p>Pin the exact error, logs, stack trace, and relevant code. Every claim is linked to a source so you can verify the reasoning.</p>
-            <div className="feature-art feature-log"><b>Run log</b><span>› npm run build</span><span className="error-line">FAIL: package.json not found</span><span>› expected ./client, received ./server</span></div>
+            <div className="feature-art feature-log"><b>Run log</b><span>› npm ci</span><span className="error-line">FAIL: package.json not found</span><span>› expected ./client, received ./server</span></div>
           </article>
           <article>
             <span className="feature-number">02</span>
@@ -197,7 +197,7 @@ export default function LandingPage() {
             <span className="feature-number">03</span>
             <h3>Deliver with consent.</h3>
             <p>You review the evidence, the exact diff, and the scope of the change. Nothing is applied without your approval.</p>
-            <div className="feature-art feature-consent"><b>Approval scope <small>1 file</small></b><span><Check size={14} /> Review evidence</span><span><Check size={14} /> Inspect diff</span><button type="button">Approve change</button></div>
+            <div className="feature-art feature-consent"><b>Approval scope <small>1 file</small></b><span><Check size={14} /> Review evidence</span><span><Check size={14} /> Inspect diff</span><span>Awaiting review (example)</span></div>
           </article>
         </div>
       </section>
