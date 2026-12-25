@@ -172,7 +172,6 @@ export default function LandingPage() {
         <RepairPreview />
       </section>
 
-      <div className="hero-rule" aria-hidden="true"><span>01</span><strong>Capture evidence</strong><span>02</span><strong>Review exact change</strong><span>03</span><strong>Approve delivery</strong></div>
       <WorkflowBand />
 
       <section className="evidence-section" id="safety" aria-labelledby="evidence-heading">
@@ -183,21 +182,18 @@ export default function LandingPage() {
         <div className="section-shell evidence-columns">
           <article>
             <span className="feature-number">01</span>
-            <h3>Anchor the failure.</h3>
-            <p>Pin the exact error, logs, stack trace, and relevant code. Every claim is linked to a source so you can verify the reasoning.</p>
-            <div className="feature-art feature-log"><b>Run log</b><span>› npm ci</span><span className="error-line">FAIL: package.json not found</span><span>› expected ./client, received ./server</span></div>
+            <h3>Check if it still applies.</h3>
+            <p>Compare the failed revision with the current one. Historical evidence alone does not establish that the failure still applies.</p>
           </article>
           <article>
             <span className="feature-number">02</span>
-            <h3>Limit the change.</h3>
-            <p>Get a precise, one-file diff that addresses the failure. No drive-by edits, no unrelated refactors.</p>
-            <div className="feature-art feature-diff"><b>Proposed change <small>1 file</small></b><span>− working-directory: ./server</span><span>+ working-directory: ./client</span></div>
+            <h3>Review the exact scope.</h3>
+            <p>Inspect the proposed diff and its evidence before deciding. The one-file example above illustrates a narrowly scoped change.</p>
           </article>
           <article>
             <span className="feature-number">03</span>
-            <h3>Deliver with consent.</h3>
-            <p>You review the evidence, the exact diff, and the scope of the change. Nothing is applied without your approval.</p>
-            <div className="feature-art feature-consent"><b>Approval scope <small>1 file</small></b><span><Check size={14} /> Review evidence</span><span><Check size={14} /> Inspect diff</span><span>Awaiting review (example)</span></div>
+            <h3>Separate delivery from recovery.</h3>
+            <p>A delivered change is not proof of passing CI. Verification needs the matching revision and an observed run conclusion.</p>
           </article>
         </div>
       </section>
