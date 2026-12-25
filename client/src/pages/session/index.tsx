@@ -2,6 +2,7 @@ import ChatInterface from "@/components/chat";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { IDEWorkspace } from "@/components/ide-workspace";
+import { PipelineDraftPanel } from "@/components/pipeline-draft-panel";
 import {
   decideSessionApproval,
   analyzeSessionCounterfactualVerification,
@@ -556,6 +557,7 @@ function Pipelines({ data }: { data: SingleSessionResponse }) {
           </button>
         </div>
       </div>
+      <PipelineDraftPanel key={data.session.slugId} repoName={data.session.repoName} />
       <PipelinesLegacy data={data} />
     </>
   );
