@@ -862,3 +862,17 @@ html {
   .closing-section { padding-inline: 1.25rem; }
   .landing-footer { padding-inline: 1.25rem; }
 }
+
+@media (min-width: 1051px) and (max-height: 760px) {
+  .hero-section {
+    min-height: 0;
+    padding-block: clamp(2rem, 5vh, 3rem);
+    padding-inline: clamp(1.25rem, 4vw, 4.5rem);
+    gap: clamp(1.5rem, 3vw, 3.5rem);
+  }
+  .hero-copy h1 { font-size: clamp(2.65rem, 4.4vw, 4.5rem); }
+  .hero-copy::before { margin-bottom: .9rem; }
+  .case-file-meta { margin-top: 1rem; }
+  .hero-copy > p { margin-block: .9rem 1.3rem; }
+  .preview-main { min-height: 0; }
+}
