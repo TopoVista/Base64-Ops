@@ -108,43 +108,47 @@ class ChangeImpactService:
         incoming: dict[str, list[GraphEdge]] = {}
         for edge in snapshot.edges:
             incoming.setdefault(edge.target_node_id, []).append(edge)
+        # Multi-source BFS visits every node just once at the shortest
+        # distance from any changed file. Seed all roots before traversal;
+        # changed files themselves are not impact targets. A deterministic
+        # root and edge order chooses one reproducible witness for ties.
         selected: dict[str, ImpactTarget] = {}
-        truncated = False
-        for root in sorted(roots, key=lambda item: item.path or item.id):
-            queue: deque[tuple[str, int, list[ImpactRelationship]]] = deque([(root.id, 0, [])])
-            seen_distances: dict[str, int] = {root.id: 0}
-            while queue:
-                current_id, distance, chain = queue.popleft()
-                if distance >= safe_depth:
+        ordered_roots = sorted(roots, key=lambda item: (item.path or item.id, item.id))
+        seen = {root.id for root in ordered_roots}
+        queue: deque[tuple[GraphNode, str, int, list[ImpactRelationship]]] = deque(
+            (root, root.id, 0, []) for root in ordered_roots
+        )
+        depth_frontier: set[str] = set()
+        while queue:
+            root, current_id, distance, chain = queue.popleft()
+            for edge in sorted(incoming.get(current_id, []), key=lambda item: item.id):
+                dependent = nodes.get(edge.source_node_id)
+                # Repository containment is not a useful potential dependent.
+                if not dependent or dependent.type is GraphNodeType.REPOSITORY or dependent.id in seen:
                     continue
-                for edge in sorted(incoming.get(current_id, []), key=lambda item: item.id):
-                    dependent = nodes.get(edge.source_node_id)
-                    # The repository root contains every file.  It is useful
-                    # provenance, not a meaningful potentially affected
-                    # component, so it must not dominate user-facing results.
-                    if not dependent or dependent.type is GraphNodeType.REPOSITORY:
-                        continue
-                    next_distance = distance + 1
-                    prior_distance = seen_distances.get(dependent.id)
-                    if prior_distance is not None and prior_distance <= next_distance:
-                        continue
-                    if dependent.id not in selected and len(selected) >= safe_limit:
-                        truncated = True
-                        continue
-                    relation = ImpactRelationship(
-                        relation_type=edge.relation_type,
-                        source_node_id=edge.source_node_id,
-                        target_node_id=edge.target_node_id,
-                        epistemic_status=edge.epistemic_status,
-                    )
-                    next_chain = [*chain, relation]
-                    seen_distances[dependent.id] = next_distance
-                    selected[dependent.id] = self._target(dependent, root, next_distance, next_chain)
-                    queue.append((dependent.id, next_distance, next_chain))
+                if distance >= safe_depth:
+                    depth_frontier.add(dependent.id)
+                    continue
+                relation = ImpactRelationship(
+                    relation_type=edge.relation_type,
+                    source_node_id=edge.source_node_id,
+                    target_node_id=edge.target_node_id,
+                    epistemic_status=edge.epistemic_status,
+                )
+                next_distance = distance + 1
+                next_chain = [*chain, relation]
+                seen.add(dependent.id)
+                selected[dependent.id] = self._target(dependent, root, next_distance, next_chain)
+                queue.append((root, dependent.id, next_distance, next_chain))
 
-        targets = sorted(selected.values(), key=lambda item: (item.distance, item.path or "", item.name, item.node_id))
+        # Traverse the bounded static snapshot before selecting the globally
+        # nearest targets, so a result cap never favors a distant early root.
+        ranked = sorted(selected.values(), key=lambda item: (item.distance, item.path or "", item.name, item.node_id))
+        result_truncated = len(ranked) > safe_limit
+        depth_truncated = bool(depth_frontier - seen)
+        targets = ranked[:safe_limit]
         base.status = ChangeImpactStatus.AVAILABLE
-        base.truncated = truncated
+        base.truncated = result_truncated or depth_truncated
         base.directly_affected = [item for item in targets if item.distance == 1]
         base.indirectly_affected = [item for item in targets if item.distance > 1]
         base.related_tests = [item for item in targets if item.node_type == GraphNodeType.TEST]
@@ -179,15 +183,29 @@ class ChangeImpactService:
                         ),
                     )
                 )
-        base.related_tests.sort(key=lambda item: (item.distance, item.path or "", item.name, item.node_id))
+        # A parsed test can be reachable by both traversal and containment.
+        # Prefer the shortest witness, then bound this secondary list too.
+        related = sorted(base.related_tests, key=lambda item: (item.distance, item.path or "", item.name, item.node_id))
+        distinct_tests = {}
+        for item in related:
+            distinct_tests.setdefault(item.node_id, item)
+        if len(distinct_tests) > safe_limit:
+            base.truncated = True
+            base.limitations.append("Related test results reached the configured result limit.")
+        base.related_tests = list(distinct_tests.values())[:safe_limit]
         base.related_workflows = [
             item for item in targets if item.node_type in {GraphNodeType.WORKFLOW, GraphNodeType.CI_JOB}
         ]
-        if truncated:
+        if result_truncated:
             base.limitations.append(
                 "Impact traversal reached its configured result limit; only the nearest potential dependents are shown."
             )
+        if depth_truncated:
+            base.limitations.append(
+                "Impact traversal reached its configured depth limit; more structural dependents may exist."
+            )
         if snapshot.coverage.truncated:
+            base.truncated = True
             base.limitations.append(
                 "The underlying engineering graph is partial because its static-analysis limits were reached."
             )

@@ -150,3 +150,86 @@ async def test_impact_store_is_idempotent_and_tenant_scoped(tmp_path: Path, monk
     public = ChangeImpactResponse.from_analysis(first).model_dump()
     assert "user_id" not in public
     assert "repository_id" not in public
+
+def _analyze_paths(tmp_path: Path, paths: list[str], *, depth: int = 3, limit: int = 80, reverse: bool = False):
+    snapshot = _snapshot(tmp_path)
+    if reverse:
+        snapshot.nodes.reverse()
+        snapshot.edges.reverse()
+    plan = _plan(path=paths[0])
+    for path in paths[1:]:
+        plan.files.append(_plan(path=path).files[0])
+    return ChangeImpactService().analyze(
+        user_id="user_a", session_id="session_a", repository_id="https://github.com/acme/fixture",
+        plan=plan, snapshot=snapshot, depth=depth, limit=limit,
+    )
+
+
+def _write_graph(tmp_path: Path, modules: dict[str, str]) -> None:
+    for path, source in modules.items():
+        (tmp_path / path).write_text(source, encoding="utf-8")
+
+
+def test_multi_root_shortest_path_not_overwritten(tmp_path: Path) -> None:
+    _write_graph(tmp_path, {
+        "a.py": "value = 1\n",
+        "z.py": "value = 2\n",
+        "bridge.py": "from z import value\n",
+        "shared.py": "import a\nimport bridge\n",
+    })
+    result = _analyze_paths(tmp_path, ["a.py", "z.py"])
+    shared = next(item for item in result.directly_affected if item.path == "shared.py")
+    assert shared.distance == 1 and "changed file a.py" in shared.explanation
+    assert len(shared.relationship_path) == 1
+
+
+def test_multi_root_limit_prefers_global_nearest(tmp_path: Path) -> None:
+    _write_graph(tmp_path, {
+        "a.py": "value = 1\n", "z.py": "value = 2\n",
+        "a_first.py": "import a\n", "a_far.py": "import a_first\n",
+        "z_first.py": "import z\n",
+    })
+    result = _analyze_paths(tmp_path, ["a.py", "z.py"], limit=2)
+    assert {item.path for item in result.directly_affected} == {"a_first.py", "z_first.py"}
+    assert not result.indirectly_affected and result.truncated
+
+
+def test_multi_root_cycles_diamonds_and_reordered_graph_are_stable(tmp_path: Path) -> None:
+    _write_graph(tmp_path, {
+        "a.py": "import z\n", "z.py": "import a\n",
+        "b.py": "import a\nimport d\n", "c.py": "import z\n",
+        "d.py": "import b\nimport c\n",
+        "unrelated.py": "value = 1\n",
+    })
+    result = _analyze_paths(tmp_path, ["z.py", "a.py"])
+    reversed_result = _analyze_paths(tmp_path, ["a.py", "z.py"], reverse=True)
+    targets = result.directly_affected + result.indirectly_affected
+    assert {item.path: item.distance for item in targets} == {"b.py": 1, "c.py": 1, "d.py": 2}
+    assert [t.model_dump() for t in targets] == [
+        t.model_dump() for t in reversed_result.directly_affected + reversed_result.indirectly_affected]
+    assert not result.truncated
+
+
+def test_depth_boundary_is_explicit(tmp_path: Path) -> None:
+    _write_graph(tmp_path, {"a.py":"value = 1\n", "b.py":"import a\n", "c.py":"import b\n"})
+    result = _analyze_paths(tmp_path, ["a.py"], depth=1)
+    assert [item.path for item in result.directly_affected] == ["b.py"]
+    assert result.truncated and any("depth" in item for item in result.limitations)
+
+def test_secondary_related_tests_obey_result_cap(tmp_path: Path) -> None:
+    _write_graph(tmp_path, {
+        "a.py": "value = 1\n",
+        "test_a.py": "import a\n\ndef test_first():\n    pass\n\ndef test_second():\n    pass\n",
+    })
+    result = _analyze_paths(tmp_path, ["a.py"], limit=1)
+    assert [item.path for item in result.directly_affected] == ["test_a.py"]
+    assert len(result.related_tests) == 1
+    assert result.truncated
+    assert any("Related test results" in item for item in result.limitations)
+
+
+def test_exact_cap_and_depth_without_more_dependents_does_not_truncate(tmp_path: Path) -> None:
+    _write_graph(tmp_path, {"a.py": "import b\n", "b.py": "import a\n"})
+    result = _analyze_paths(tmp_path, ["a.py"], depth=1, limit=1)
+    assert [item.path for item in result.directly_affected] == ["b.py"]
+    assert not result.truncated

@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from app.intelligence.graph.builder import EngineeringGraphBuilder
-from app.intelligence.graph.models import GraphNodeType, GraphRelationType
+from app.intelligence.graph.models import EpistemicStatus, GraphNodeType, GraphRelationType
 from app.intelligence.graph.service import EngineeringGraphService
 from app.intelligence.graph.store import EngineeringGraphStore
 from app.schemas.intelligence import GraphNodePublic
@@ -170,3 +170,23 @@ def test_public_node_schema_does_not_expose_tenant_or_evidence_identifiers(tmp_p
     assert "tenant_id" not in public
     assert "repository_id" not in public
     assert "source_evidence_ids" not in public
+
+def test_workflow_forward_declaration_preserves_actual_job_metadata(tmp_path: Path) -> None:
+    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(
+        "name: CI\njobs:\n  test:\n    needs: [build, missing]\n    runs-on: ubuntu-latest\n"
+        "  build:\n    name: Build application\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo safe\n",
+        encoding="utf-8",
+    )
+    graph = build_snapshot(tmp_path)
+    by_name = {node.qualified_name: node for node in graph.nodes if node.type is GraphNodeType.CI_JOB}
+    assert by_name["build"].name == "Build application"
+    assert by_name["build"].verification_status is EpistemicStatus.OBSERVED
+    assert by_name["build"].attributes["stepCount"] == 1
+    assert by_name["missing"].verification_status is EpistemicStatus.UNRESOLVED
+    assert any("missing" in limitation for limitation in graph.coverage.limitations)
+    assert any(
+        edge.source_node_id == by_name["test"].id and edge.target_node_id == by_name["build"].id
+        and edge.relation_type is GraphRelationType.DEPENDS_ON for edge in graph.edges
+    )

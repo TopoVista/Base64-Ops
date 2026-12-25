@@ -461,9 +461,13 @@ class EngineeringGraphBuilder:
         jobs = raw.get("jobs")
         if not isinstance(jobs, dict):
             return
-        for job_id, job in jobs.items():
-            if not isinstance(job_id, str) or not isinstance(job, dict):
-                continue
+        # Register actual declarations first. A forward needs reference must
+        # not create an unresolved placeholder that masks a valid later job.
+        declared_jobs = {
+            job_id: job for job_id, job in jobs.items() if isinstance(job_id, str) and isinstance(job, dict)
+        }
+        job_nodes = {}
+        for job_id, job in declared_jobs.items():
             job_node = add_node(
                 GraphNodeType.CI_JOB,
                 f"{path}:{job_id}",
@@ -483,21 +487,33 @@ class EngineeringGraphBuilder:
                 GraphRelationType.CONTAINS,
                 discovery_method=GraphDiscoveryMethod.YAML_SAFE_PARSE,
             )
+            job_nodes[job_id] = job_node
+
+        for job_id, job in declared_jobs.items():
+            job_node = job_nodes[job_id]
             needs = job.get("needs")
             dependencies = [needs] if isinstance(needs, str) else needs if isinstance(needs, list) else []
             for dependency in dependencies:
                 if not isinstance(dependency, str):
                     continue
-                target = add_node(
-                    GraphNodeType.CI_JOB,
-                    f"{path}:{dependency}",
-                    name=dependency,
-                    qualified_name=dependency,
-                    path=path,
-                    language="yaml",
-                    discovery_method=GraphDiscoveryMethod.YAML_SAFE_PARSE,
-                    verification_status=EpistemicStatus.UNRESOLVED,
-                )
+                if dependency in job_nodes:
+                    target = job_nodes[dependency]
+                else:
+                    limitation = (
+                        f"Workflow {path} references undeclared job {dependency}; dependency validity is unresolved."
+                    )
+                    if limitation not in coverage.limitations:
+                        coverage.limitations.append(limitation)
+                    target = add_node(
+                        GraphNodeType.CI_JOB,
+                        f"{path}:{dependency}",
+                        name=dependency,
+                        qualified_name=dependency,
+                        path=path,
+                        language="yaml",
+                        discovery_method=GraphDiscoveryMethod.YAML_SAFE_PARSE,
+                        verification_status=EpistemicStatus.UNRESOLVED,
+                    )
                 add_edge(
                     job_node,
                     target,

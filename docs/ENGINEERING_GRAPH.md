@@ -92,3 +92,23 @@ nodes, and 8,000 edges. Go, Docker/Compose, API consumer, call-site, and
 cross-repository analysis remain intentionally unavailable until each has a
 tested extractor and provenance model. A partial or unsupported build is
 reported in `coverage.limitations`, never silently presented as complete.
+
+### Impact receipt interpretation after graph impact R1
+
+Newly created analyses use the nearest multi-source reverse-BFS policy: one
+deterministic shortest structural witness per dependent, with the requested
+depth and result limits explicitly reported. This is review prioritization,
+not a prediction of which tests will fail or a runtime-causality claim.
+
+Existing persisted reports retain their original content and identifiers.
+The store deduplicates by owner, session, delivery plan and graph commit;
+requesting the same existing analysis returns its original receipt, rather
+than rewriting history with the new ranking. A new delivery plan produces a
+new analysis. If an old graph snapshot was built before forward workflow
+declaration handling changed, a new snapshot is required to obtain the new
+parser semantics. Because graph snapshots also deduplicate by session and
+commit, a fresh session or a new repository revision is required; reindexing
+the same existing session/revision does not replace that snapshot. A graph
+or impact receipt has no new algorithm-version
+field in this release; do not infer its ranking policy solely from its ID.
+No historical migration, recomputation, or deletion is part of this change.
