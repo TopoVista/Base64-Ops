@@ -16,7 +16,7 @@ concurrency:
 jobs:
   backend-unit-tests:
     name: Backend Unit Tests & Ruff Linting
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -42,7 +42,7 @@ jobs:
 
   deterministic-evals:
     name: Deterministic Eval Suite & Patch Safety
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
