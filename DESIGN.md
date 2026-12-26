@@ -111,3 +111,7 @@ Product voice is specific, evidence-led, and human-in-control: “Review exact c
 - **Do:** Use the public landing page to lead directly into a working, mutation-disabled demo or the sign-in flow.
 - **Don't:** Use verified lime outside approval/verification semantics.
 - **Don't:** turn the product into a generic AI chat or an ungrounded autonomous-code claim.
+
+
+## Operations review console (Dec 26 review)
+The incident queue is the primary surface. Repository configuration follows the queue in a native details disclosure; it remains available without dominating the first viewport. Use a ruled incident ledger with distinct workflow, revision, and review-status columns, then a compact evidence sheet instead of independent cards. Mobile row labels replace desktop column headers; the full row remains a keyboard-accessible destination. The product's existing action colors and identity remain; no decorative gradients or fake data in the signed-in workspace. Source and verification controls retain their existing routes and contracts. This visual proposal does not imply authentication, data collection, execution, approval or deployment readiness.

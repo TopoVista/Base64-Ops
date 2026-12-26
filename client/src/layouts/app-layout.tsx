@@ -1,5 +1,5 @@
 import AppSidebar from "@/components/sidebar";
-import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { Outlet } from "react-router-dom";
 import { lazy, Suspense } from "react";
 
@@ -11,14 +11,14 @@ const AppLayout = () => {
     <SidebarProvider
       style={
         {
-          "--sidebar-width": "23rem",
-          "--sidebar-width-mobile": "23rem",
+          "--sidebar-width": "16rem",
+          "--sidebar-width-mobile": "min(18rem, 90vw)",
         } as React.CSSProperties
       }
     >
       <AppSidebar />
       <SidebarInset className="app-shell h-full overflow-hidden bg-background text-foreground">
-        <Outlet />
+        <div className="review-mobile-nav md:hidden"><SidebarTrigger aria-label="Open navigation" /><span>Base64 Ops</span></div><div className="min-h-0 flex-1 overflow-hidden"><Outlet /></div>
       </SidebarInset>
       <Suspense fallback={null}>
         <ProductGuide />

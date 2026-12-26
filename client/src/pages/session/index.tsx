@@ -97,7 +97,7 @@ function PageTitle({
   actions?: React.ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-6 py-5">
+    <header className="review-workspace-title flex flex-wrap items-start justify-between gap-4 border-b border-border px-4 py-5 sm:px-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
@@ -122,7 +122,7 @@ function Panel({
   return (
     <section
       className={cn(
-        "rounded-xl border border-border bg-card p-4 shadow-sm",
+        "review-workspace-panel min-w-0",
         className,
       )}
     >
@@ -136,7 +136,7 @@ function Panel({
 }
 function Empty({ children }: { children: React.ReactNode }) {
   return (
-    <p className="rounded-lg border border-dashed border-border bg-muted/25 p-4 text-sm leading-6 text-muted-foreground">
+    <p className="border-y border-border py-4 text-sm leading-6 text-muted-foreground">
       {children}
     </p>
   );
@@ -144,7 +144,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 function EvidenceCard({ item }: { item: EvidenceItem }) {
   const ci = item.sourceType === "ci_log";
   return (
-    <article className="rounded-lg border border-border bg-background p-3">
+    <article className="border-b border-border py-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">
           {ci ? "GitHub Actions" : item.sourceType}
