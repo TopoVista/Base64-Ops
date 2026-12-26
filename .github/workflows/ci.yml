@@ -93,6 +93,7 @@ jobs:
           node scripts/check-source-preview.cjs
           node scripts/check-graph-source-text.cjs
           node scripts/check-incident-inbox.cjs
+          node --experimental-strip-types scripts/check-release-desk.mjs
 
       - name: Frontend Build
         run: |

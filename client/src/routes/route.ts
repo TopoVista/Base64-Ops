@@ -6,6 +6,7 @@ import { createElement, lazy } from "react";
 const SignInPage = lazy(() => import("@/pages/auth/sign-in"));
 const SignUpPage = lazy(() => import("@/pages/auth/sign-up"));
 const LandingPage = lazy(() => import("@/pages/landing"));
+const ReleaseDesk = lazy(() => import("@/pages/release-desk"));
 const HomePage = lazy(() => import("@/pages/home"));
 const DemoPage = lazy(() => import("@/pages/demo"));
 const GuidePage = lazy(() => import("@/pages/guide"));
@@ -26,6 +27,7 @@ export const AUTH_ROUTES = {
 
 export const PROTECTED_ROUTES = {
   NEW: "/new",
+  RELEASE_DESK: "/release-desk",
   SINGLE_SESSION: "/session/:slugid",
   SESSION_WORKSPACE: "/session/:slugid/:section",
   DEV_RUN_INSPECTOR: "/dev/runs/:runId",
@@ -57,6 +59,7 @@ export const authRouthsPaths = [
 ];
 
 export const protectedRoutesPaths = [
+  { path: PROTECTED_ROUTES.RELEASE_DESK, element: ReleaseDesk },
   {
     path: PROTECTED_ROUTES.NEW,
     element: HomePage,
