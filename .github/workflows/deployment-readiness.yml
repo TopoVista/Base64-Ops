@@ -16,7 +16,7 @@ permissions:
 jobs:
   backend:
     name: Backend release checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend

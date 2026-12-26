@@ -52,8 +52,7 @@ import {
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Streamdown } from "streamdown";
-import { mermaid } from "@streamdown/mermaid";
+import { GraphSourceText } from "@/components/graph-source-text";
 
 const sections = [
   "overview",
@@ -98,7 +97,7 @@ function PageTitle({
   actions?: React.ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-6 py-5">
+    <header className="review-workspace-title flex flex-wrap items-start justify-between gap-4 border-b border-border px-4 py-5 sm:px-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
@@ -123,7 +122,7 @@ function Panel({
   return (
     <section
       className={cn(
-        "rounded-xl border border-border bg-card p-4 shadow-sm",
+        "review-workspace-panel min-w-0",
         className,
       )}
     >
@@ -137,7 +136,7 @@ function Panel({
 }
 function Empty({ children }: { children: React.ReactNode }) {
   return (
-    <p className="rounded-lg border border-dashed border-border bg-muted/25 p-4 text-sm leading-6 text-muted-foreground">
+    <p className="border-y border-border py-4 text-sm leading-6 text-muted-foreground">
       {children}
     </p>
   );
@@ -145,7 +144,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 function EvidenceCard({ item }: { item: EvidenceItem }) {
   const ci = item.sourceType === "ci_log";
   return (
-    <article className="rounded-lg border border-border bg-background p-3">
+    <article className="border-b border-border py-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">
           {ci ? "GitHub Actions" : item.sourceType}
@@ -2175,15 +2174,13 @@ function DependencyGraphExplorer({
           <details className="border-t border-white/10 bg-black/10 px-5 py-3">
             <summary className="flex cursor-pointer list-none items-center gap-2 text-sm text-slate-300">
               <ChevronDown className="size-4 text-cyan-300" />
-              Open full Mermaid graph{" "}
+              View full graph source (Mermaid text){" "}
               <span className="text-xs text-slate-500">
-                (large graphs are intentionally collapsed)
+                (the interactive explorer above remains available)
               </span>
             </summary>
             <div className="mt-4 max-h-[34rem] overflow-auto rounded-xl border border-white/10 bg-[#0b1020] p-4">
-              <Streamdown
-                plugins={{ mermaid }}
-              >{`\`\`\`mermaid\n${graph.mermaid}\n\`\`\``}</Streamdown>
+              <GraphSourceText source={graph.mermaid} />
             </div>
           </details>
         ) : null}
@@ -2291,9 +2288,7 @@ function DependencyGraph({ slugId }: { slugId: string }) {
               code or package scripts.
             </p>
             <div className="max-h-[42rem] overflow-auto rounded-lg border border-border bg-background p-4">
-              <Streamdown
-                plugins={{ mermaid }}
-              >{`\`\`\`mermaid\n${fallbackGraph.mermaid}\n\`\`\``}</Streamdown>
+              <GraphSourceText source={fallbackGraph.mermaid} />
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
               {data!.nodes.length} files · {data!.edges.length} relationships

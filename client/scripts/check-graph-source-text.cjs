@@ -1,0 +1,28 @@
+// Synthetic SSR checks for literal read-only graph source; no network or API calls.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+const react = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const source = fs.readFileSync(path.join(__dirname, "../src/components/graph-source-text.tsx"), "utf8");
+const session = fs.readFileSync(path.join(__dirname, "../src/pages/session/index.tsx"), "utf8");
+const exports_ = {};
+const code = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+vm.runInNewContext(code, { exports: exports_, require });
+const sample = "graph TD\n  A[<example>] --> B[Review]";
+const html = renderToStaticMarkup(react.createElement(exports_.GraphSourceText, { source: sample }));
+assert.match(html, /graph TD/);
+assert.match(html, /&lt;example&gt;/);
+assert.doesNotMatch(html, /<example>|<svg|<canvas/);
+assert.match(html, /aria-label="Repository dependency graph source"/);
+assert.match(html, /tabindex="0"/i);
+assert.match(html, /not rendered as a diagram/);
+assert.equal((html.match(/<pre\b/g) || []).length, 1);
+assert.doesNotMatch(session, /@streamdown\/mermaid|plugins=\{\{ mermaid \}\}/);
+assert.equal((session.match(/<GraphSourceText\b/g) || []).length, 2);
+assert.match(session, /<DependencyGraphExplorer\b/);
+assert.match(session, /Imports/);
+assert.match(session, /Imported by/);
+console.log("Graph source literal SSR and two native graph integration assertions passed");

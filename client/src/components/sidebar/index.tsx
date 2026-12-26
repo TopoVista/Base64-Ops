@@ -64,7 +64,7 @@ const AppSidebar = () => {
     <Sidebar collapsible='icon' className='app-sidebar-shell border-r border-sidebar-border'>
       <SidebarHeader className="w-full mb-2 flex flex-row items-center justify-between py-3! pb-0! pl-3">
         <Logo showText={state === "expanded"} />
-        <SidebarTrigger className="hidden lg:flex -m-2 mb-0" />
+        <SidebarTrigger className="hidden md:flex -m-2 mb-0" />
       </SidebarHeader>
 
       <SidebarContent className='flex gap-0 px-0 pb-3'>
@@ -76,7 +76,7 @@ const AppSidebar = () => {
               {workspaceLinks.map(([label, Icon, section]) => {
                 const href = `/session/${selectedSlug}/${section}`
                 const active = pathname === href
-                return <Link key={section} to={href} className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors", active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground")}><Icon className="size-3.5" />{label}</Link>
+                return <Link key={section} to={href} aria-current={active ? "page" : undefined} className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors", active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground")}><Icon className="size-3.5" />{label}</Link>
               })}
             </nav>
           </div>
@@ -113,6 +113,7 @@ const AppSidebar = () => {
                 size="icon"
                 variant="ghost"
                 className="shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                aria-label="Sign out"
                 onClick={handleSignOut}
                 disabled={signingOut}
               >
