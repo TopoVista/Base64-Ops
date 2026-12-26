@@ -5,6 +5,7 @@ import { createElement, lazy } from "react";
 // route on demand so one surface does not force its tooling into another.
 const SignInPage = lazy(() => import("@/pages/auth/sign-in"));
 const SignUpPage = lazy(() => import("@/pages/auth/sign-up"));
+const WorkflowStudio = lazy(() => import("@/pages/workflow-studio"));
 const CapacityPlanner = lazy(() => import("@/pages/capacity-planner"));
 const LandingPage = lazy(() => import("@/pages/landing"));
 const ReleaseDesk = lazy(() => import("@/pages/release-desk"));
@@ -99,7 +100,7 @@ export const protectedRoutesPaths = [
 export const publicRoutesPaths = [
   {
     path: PUBLIC_ROUTES.LANDING,
-    element: CapacityPlanner,
+    element: WorkflowStudio,
   },
   {
     path: PUBLIC_ROUTES.LEGACY,
