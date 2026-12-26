@@ -1,3 +1,4 @@
+import {retryInstallScript} from "./retry-policy.ts";
 /** Local, declarative CI studio. No network, shell, repository or credential access. */
 export const KINDS = ["trigger","checkout","setup","lint","test","build","review","report"] as const;
 export type Kind = typeof KINDS[number];
@@ -109,18 +110,20 @@ export function simulate(workflow:Workflow, scenario:Scenario):Run{
 export function compileDraft(workflow:Workflow):string {
  const errors=validate(workflow);if(errors.length)throw Error(errors.join(" "));
  // Deliberately manual-only and read-only. No model-derived text, shell/URL inputs,
- // repository data, secrets, deployments, retries or approval bypass are emitted.
+ // repository data, secrets, deployments or approval bypass are emitted.
  const stack=workflow.stack;
+ const retryBudget=workflow.steps.find(step=>step.id==="setup")!.retry;
  const checksPresent=checks.filter(k=>workflow.steps.some(s=>s.id===k));
  const commands:Record<Stack,Record<string,string>>={node:{lint:"npm run lint",test:"npm test",build:"npm run build"},python:{lint:"python -m ruff check .",test:"python -m pytest",build:"python -m compileall -q ."}};
- const lines=["# DRAFT: review package scripts and dependencies before adoption.","# Manual trigger only; recovery and approval remain local simulation policies.","name: Base64 review CI","on:","  workflow_dispatch:","permissions:","  contents: read","jobs:"];
+ const lines=["# DRAFT: review package scripts and dependencies before adoption.","# Manual trigger only; each check job independently installs dependencies and applies its retry budget.","# Node install scripts disabled; Python wheel-only. Incompatible dependencies may fail; review before adoption.","# Install logs suppressed; no credential injection.","name: Base64 review CI","on:","  workflow_dispatch:","permissions:","  contents: read","jobs:"];
  for(const id of checksPresent){
   const upstream=checksPresent.filter(x=>x!==id&&reachable(workflow,x,id));
   lines.push(`  ${id}:`,"    runs-on: ubuntu-latest","    timeout-minutes: 15");
   if(upstream.length)lines.push(`    needs: [${upstream.join(", ")}]`);
   lines.push("    steps:","      - uses: actions/checkout@v4","        with:","          persist-credentials: false");
-  if(stack==="node")lines.push("      - uses: actions/setup-node@v4","        with:","          node-version: '22'","      - run: npm ci");
-  else lines.push("      - uses: actions/setup-python@v5","        with:","          python-version: '3.12'","      - run: python -m pip install -r requirements.txt");
+  if(stack==="node")lines.push("      - uses: actions/setup-node@v4","        with:","          node-version: '22'");
+  else lines.push("      - uses: actions/setup-python@v5","        with:","          python-version: '3.12'");
+  lines.push("      - name: Install dependencies with bounded recovery", "        timeout-minutes: 6", "        shell: bash", "        run: |", ...retryInstallScript(stack,retryBudget).split("\n").map(line=>"          "+line));
   lines.push(`      - run: ${commands[stack][id]}`);
  }
  return lines.join("\n")+"\n";
