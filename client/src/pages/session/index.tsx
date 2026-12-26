@@ -52,8 +52,7 @@ import {
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Streamdown } from "streamdown";
-import { mermaid } from "@streamdown/mermaid";
+import { GraphSourceText } from "@/components/graph-source-text";
 
 const sections = [
   "overview",
@@ -2175,15 +2174,13 @@ function DependencyGraphExplorer({
           <details className="border-t border-white/10 bg-black/10 px-5 py-3">
             <summary className="flex cursor-pointer list-none items-center gap-2 text-sm text-slate-300">
               <ChevronDown className="size-4 text-cyan-300" />
-              Open full Mermaid graph{" "}
+              View full graph source (Mermaid text){" "}
               <span className="text-xs text-slate-500">
-                (large graphs are intentionally collapsed)
+                (the interactive explorer above remains available)
               </span>
             </summary>
             <div className="mt-4 max-h-[34rem] overflow-auto rounded-xl border border-white/10 bg-[#0b1020] p-4">
-              <Streamdown
-                plugins={{ mermaid }}
-              >{`\`\`\`mermaid\n${graph.mermaid}\n\`\`\``}</Streamdown>
+              <GraphSourceText source={graph.mermaid} />
             </div>
           </details>
         ) : null}
@@ -2291,9 +2288,7 @@ function DependencyGraph({ slugId }: { slugId: string }) {
               code or package scripts.
             </p>
             <div className="max-h-[42rem] overflow-auto rounded-lg border border-border bg-background p-4">
-              <Streamdown
-                plugins={{ mermaid }}
-              >{`\`\`\`mermaid\n${fallbackGraph.mermaid}\n\`\`\``}</Streamdown>
+              <GraphSourceText source={fallbackGraph.mermaid} />
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
               {data!.nodes.length} files · {data!.edges.length} relationships
