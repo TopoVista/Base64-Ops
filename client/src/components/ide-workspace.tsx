@@ -11,7 +11,7 @@
  */
 
 import { DiffViewer } from "@/components/diff-viewer";
-import { VSCodeEditor } from "@/components/vscode-editor";
+import { SourcePreview } from "@/components/source-preview";
 import { getSessionGitDiff, getSessionGitStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/components/theme-provider";
@@ -999,7 +999,7 @@ function ReviewPanel({ file, draft, deliveryPlan, ci, stagedForCommit, reviewedF
             {stagedForCommit ? "Staged exact source" : reviewedFilePaths.length ? "Locally staged source" : "Current affected source"}
           </div>
           <div className="min-h-0 flex-1 overflow-hidden p-3">
-            {file ? <VSCodeEditor value={draft} onChange={() => {}} path={file.path} sha={file.headSha} editable={false} truncated={false} ideTheme={ideTheme} />
+            {file ? <SourcePreview value={draft} path={file.path} sha={file.headSha} truncated={file.truncated} containsRedactions={file.containsRedactions} ideTheme={ideTheme} />
               : <p className="text-[12px]" style={{ color: "var(--ide-fg-dim)" }}>Loading source…</p>}
           </div>
         </div>
@@ -1185,7 +1185,7 @@ export function IDEWorkspace({
   data, files, selectedPath, onSelectPath,
   file, filePending, fileError, draft, onDraftChange,
   commitMessage, onCommitMessageChange, changed,
-  onPropose, proposalPending, commits, commitsPending,
+  commits, commitsPending,
   ci, onStartCiRepair, ciRefreshPending, onGenerateCiProposal, ciProposalPending, ciProposalAvailable, ciRepairBlockedReason,
   deliveryPlan, pendingApproval, candidateVerificationEnabled, candidateVerificationPendingApproval,
   candidateVerificationRun,
@@ -1450,34 +1450,19 @@ export function IDEWorkspace({
                     </div>
                   ) : file ? (
                     <div className="h-full overflow-hidden">
-                      <VSCodeEditor value={draft} onChange={onDraftChange} path={file.path} sha={file.headSha}
-                        editable={file.editable && !file.truncated} truncated={file.truncated} ideTheme={ideTheme} />
+                      <SourcePreview value={file.content} path={file.path} sha={file.headSha} truncated={file.truncated} containsRedactions={file.containsRedactions} ideTheme={ideTheme} />
                     </div>
                   ) : (
                     <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
                       <Code2 className="size-14" style={{ color: "var(--ide-bg3)" }} />
                       <div>
                         <p className="text-[14px]" style={{ color: "var(--ide-fg-dim)" }}>Select a file from the Explorer</p>
-                        <p className="mt-1 text-[11px]" style={{ color: "var(--ide-fg-dimmest)" }}>Changes become reviewable proposals — nothing pushes until you approve.</p>
+                        <p className="mt-1 text-[11px]" style={{ color: "var(--ide-fg-dimmest)" }}>Open a file to review its returned text. Make manual edits in your IDE.</p>
                       </div>
                     </div>
                   )}
                 </div>
-                {file && !file.truncated && (
-                  <div className="shrink-0 border-t px-4 py-2.5" style={{ borderColor: "var(--ide-border)", background: "var(--ide-bg2)" }}>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <input value={commitMessage} onChange={(e) => onCommitMessageChange(e.target.value)}
-                        maxLength={120} placeholder={`Update ${file.path}`}
-                        className="h-8 min-w-0 max-w-sm flex-1 rounded border px-3 font-mono text-[11px] outline-none" style={{ borderColor: "var(--ide-border2)", background: "var(--ide-bg)", color: "var(--ide-fg)" }} />
-                      <button type="button" onClick={onPropose} disabled={!changed || proposalPending || !file.editable}
-                        className="flex items-center gap-1.5 rounded px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50" style={{ background: "var(--ide-accent)" }}>
-                        {proposalPending ? <><LoaderCircle className="size-3 animate-spin" /> Validating…</>
-                          : <><ShieldCheck className="size-3" /> Generate reviewed proposal</>}
-                      </button>
-                      {!file.editable && <span className="text-[10px]" style={{ color: "var(--ide-yellow)" }}>Read-only: redacted values</span>}
-                    </div>
-                  </div>
-                )}
+
               </div>
             )}
           </div>
