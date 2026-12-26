@@ -87,6 +87,13 @@ jobs:
           cd client
           npm run verify:auth-routing
 
+      - name: Verify Product Review Workflows
+        run: |
+          cd client
+          node scripts/check-source-preview.cjs
+          node scripts/check-graph-source-text.cjs
+          node scripts/check-incident-inbox.cjs
+
       - name: Frontend Build
         run: |
           cd client
