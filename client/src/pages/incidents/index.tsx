@@ -515,9 +515,9 @@ function IncidentInbox() {
               <Filter className="mr-2 size-4" /> Needs attention
             </Button>
           </div>
-          {!isPending && !isError ? (
+          {!isPending && (!isError || incidents.length > 0) ? (
             <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-              <span>{visible.length} of {incidents.length} loaded incidents</span>
+              <span aria-live="polite">{visible.length} of {incidents.length} {isError ? "cached" : "loaded"} incidents</span>
               {filtersActive ? <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button> : null}
             </div>
           ) : null}
@@ -528,7 +528,7 @@ function IncidentInbox() {
           {isError ? (
             <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-5 text-sm">
               <p className="flex items-center gap-2 font-medium text-destructive"><AlertCircle className="size-4" /> Incidents could not be loaded.</p>
-              <p className="mt-2 text-muted-foreground">Check that the backend is reachable, then retry. {incidents.length > 0 ? "Previously loaded incidents are shown below and may be outdated." : "No current incident data is available."}</p>
+              <p className="mt-2 text-muted-foreground">Check that the backend is reachable, then retry. {incidents.length === 0 ? "No current incident data is available." : visible.length === 0 ? "Previously loaded incidents may be outdated. None match the current filters." : "Previously loaded incidents are shown below and may be outdated."}</p>
             </div>
           ) : null}
           {!isPending && !isError && visible.length === 0 ? (

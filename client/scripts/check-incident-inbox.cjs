@@ -80,4 +80,20 @@ assert.match(html, /1 of 1 loaded incidents/);
 assert.match(html, /aria-label="Incident status"/);
 assert.match(html, /aria-label="Incident category"/);
 assert.match(html, /aria-pressed="false"/);
-console.log("5 mocked IncidentInbox SSR scenarios and filter-reset callback passed");
+
+html = render({ data: { incidents: [record] }, isPending: false, isError: true, filters: ["nonmatch", "all", "all", false] });
+assert.match(html, /None match the current filters/);
+assert.match(html, /0 of 1 cached incidents/);
+assert.match(html, /Clear filters/);
+assert.equal(buttons.length, 1);
+buttons[0]();
+assert.deepEqual(stateWrites, [[0, ""], [1, "all"], [2, "all"], [3, false]]);
+
+const second = { ...record, id: "fixture-2", repositoryName: "other-repo", status: "other" };
+html = render({ data: { incidents: [record, second] }, isPending: false, isError: true, filters: ["fixture", "all", "all", false] });
+assert.match(html, /Previously loaded incidents are shown below and may be outdated/);
+assert.match(html, /1 of 2 cached incidents/);
+assert.match(html, /fixture-repo/);
+assert.doesNotMatch(html, /other-repo/);
+assert.match(html, /Clear filters/);
+console.log("7 mocked IncidentInbox SSR scenarios and filter-reset callbacks passed");
