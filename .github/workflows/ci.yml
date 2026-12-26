@@ -94,6 +94,7 @@ jobs:
           node scripts/check-graph-source-text.cjs
           node scripts/check-incident-inbox.cjs
           node --experimental-strip-types scripts/check-release-desk.mjs
+          node --experimental-strip-types scripts/check-capacity-planner.mjs
 
       - name: Frontend Build
         run: |

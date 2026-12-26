@@ -5,6 +5,7 @@ import { createElement, lazy } from "react";
 // route on demand so one surface does not force its tooling into another.
 const SignInPage = lazy(() => import("@/pages/auth/sign-in"));
 const SignUpPage = lazy(() => import("@/pages/auth/sign-up"));
+const CapacityPlanner = lazy(() => import("@/pages/capacity-planner"));
 const LandingPage = lazy(() => import("@/pages/landing"));
 const ReleaseDesk = lazy(() => import("@/pages/release-desk"));
 const HomePage = lazy(() => import("@/pages/home"));
@@ -27,6 +28,7 @@ export const AUTH_ROUTES = {
 
 export const PROTECTED_ROUTES = {
   NEW: "/new",
+  PLANNER: "/planner",
   RELEASE_DESK: "/release-desk",
   SINGLE_SESSION: "/session/:slugid",
   SESSION_WORKSPACE: "/session/:slugid/:section",
@@ -43,6 +45,7 @@ const SessionRedirect = () => {
 
 export const PUBLIC_ROUTES = {
   LANDING: "/",
+  LEGACY: "/legacy",
   DEMO: "/demo",
   GUIDE: "/guide",
 };
@@ -59,6 +62,7 @@ export const authRouthsPaths = [
 ];
 
 export const protectedRoutesPaths = [
+  { path: PROTECTED_ROUTES.PLANNER, element: CapacityPlanner },
   { path: PROTECTED_ROUTES.RELEASE_DESK, element: ReleaseDesk },
   {
     path: PROTECTED_ROUTES.NEW,
@@ -95,6 +99,10 @@ export const protectedRoutesPaths = [
 export const publicRoutesPaths = [
   {
     path: PUBLIC_ROUTES.LANDING,
+    element: CapacityPlanner,
+  },
+  {
+    path: PUBLIC_ROUTES.LEGACY,
     element: LandingPage,
   },
   {

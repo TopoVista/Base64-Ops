@@ -1,10 +1,11 @@
 import { PROTECTED_ROUTES, PUBLIC_ROUTES } from "@/routes/route";
-import { BookOpenIcon, ClipboardListIcon, CreditCardIcon, PlusIcon, SearchIcon, SirenIcon } from "lucide-react";
+import { BookOpenIcon, CalendarRange, ClipboardListIcon, CreditCardIcon, PlusIcon, SearchIcon, SirenIcon } from "lucide-react";
 import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarSeparator } from "../ui/sidebar";
 import { Link, useLocation } from "react-router-dom";
 
 
 const navItems = [
+  { title: "Capacity planner", icon: CalendarRange, href: PROTECTED_ROUTES.PLANNER },
   { title: "Release reconciliation", icon: ClipboardListIcon, href: PROTECTED_ROUTES.RELEASE_DESK },
   { title: "Incident Inbox", icon: SirenIcon, href: PROTECTED_ROUTES.INCIDENTS },
   { title: "New operation", icon: PlusIcon, href: PROTECTED_ROUTES.NEW },
