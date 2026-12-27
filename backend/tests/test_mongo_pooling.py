@@ -1,3 +1,4 @@
+import pytest
 from pymongo.errors import ServerSelectionTimeoutError
 
 from app.core.config import Settings
@@ -60,3 +61,46 @@ async def test_failed_liveness_ping_discards_the_stale_client() -> None:
     assert await mongo.ping_mongo() is False
     assert mongo._client is None
     assert captured["closed"] is True
+
+
+def test_index_readiness_is_bound_to_exact_pool_generation(monkeypatch) -> None:
+    monkeypatch.setattr(mongo, "_client", object())
+    monkeypatch.setattr(mongo, "_connection_epoch", 1)
+    monkeypatch.setattr(mongo, "_indexes_ready_epoch", None)
+
+    generation = mongo.begin_index_initialization()
+    assert not mongo.mongo_indexes_ready()
+    mongo.complete_index_initialization(generation)
+    assert mongo.mongo_indexes_ready()
+
+    # Simulate a connection replacement without accessing any live provider.
+    monkeypatch.setattr(mongo, "_client", object())
+    monkeypatch.setattr(mongo, "_connection_epoch", 2)
+    assert not mongo.mongo_indexes_ready()
+    with pytest.raises(mongo.MongoUnavailableError):
+        mongo.complete_index_initialization(generation)
+    assert not mongo.mongo_indexes_ready()
+    current = mongo.begin_index_initialization()
+    mongo.complete_index_initialization(current)
+    assert mongo.mongo_indexes_ready()
+
+    monkeypatch.setattr(mongo, "_client", None)
+    assert not mongo.mongo_indexes_ready()
+    with pytest.raises(mongo.MongoUnavailableError):
+        mongo.complete_index_initialization(current)
+    with pytest.raises(mongo.MongoUnavailableError):
+        mongo.begin_index_initialization()
+
+
+async def test_close_clears_index_readiness(monkeypatch) -> None:
+    class Client:
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(mongo, "_client", Client())
+    monkeypatch.setattr(mongo, "_connection_epoch", 3)
+    monkeypatch.setattr(mongo, "_indexes_ready_epoch", 3)
+    assert mongo.mongo_indexes_ready()
+    await mongo.close_mongo()
+    assert mongo._indexes_ready_epoch is None
+    assert not mongo.mongo_indexes_ready()

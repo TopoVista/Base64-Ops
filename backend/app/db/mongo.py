@@ -6,6 +6,9 @@ from pymongo.errors import PyMongoError
 from app.core.config import get_settings
 
 _client: AsyncIOMotorClient | None = None
+# Generation is local process state, never a provider identifier.
+_connection_epoch = 0
+_indexes_ready_epoch: int | None = None
 
 
 class MongoUnavailableError(RuntimeError):
@@ -13,8 +16,9 @@ class MongoUnavailableError(RuntimeError):
 
 
 async def connect_mongo() -> None:
-    global _client
+    global _client, _connection_epoch, _indexes_ready_epoch
     settings = get_settings()
+    _indexes_ready_epoch = None
     if not settings.mongo_uri:
         _client = None
         return
@@ -35,6 +39,7 @@ async def connect_mongo() -> None:
         try:
             await client.admin.command("ping")
             _client = client
+            _connection_epoch += 1
             return
         except PyMongoError as exc:
             last_error = exc
@@ -50,7 +55,8 @@ async def connect_mongo() -> None:
 
 
 async def close_mongo() -> None:
-    global _client
+    global _client, _indexes_ready_epoch
+    _indexes_ready_epoch = None
     if _client is not None:
         _client.close()
     _client = None
@@ -65,7 +71,7 @@ async def ping_mongo() -> bool:
     the same safe reconnect path as a startup outage.
     """
 
-    global _client
+    global _client, _indexes_ready_epoch
     client = _client
     if client is None:
         return False
@@ -78,6 +84,7 @@ async def ping_mongo() -> bool:
         if _client is client:
             client.close()
             _client = None
+            _indexes_ready_epoch = None
         return False
 
 
@@ -94,3 +101,25 @@ def get_db() -> AsyncIOMotorDatabase:
 def mongo_is_connected() -> bool:
     """Return whether database-backed routes can currently use MongoDB."""
     return _client is not None
+
+
+def begin_index_initialization() -> int:
+    """Invalidate readiness before any index awaits; return the exact pool generation."""
+    global _indexes_ready_epoch
+    _indexes_ready_epoch = None
+    if _client is None:
+        raise MongoUnavailableError("MongoDB is temporarily unavailable")
+    return _connection_epoch
+
+
+def complete_index_initialization(epoch: int) -> None:
+    """Never certify a replacement or disconnected pool from a stale initializer."""
+    global _indexes_ready_epoch
+    if _client is None or epoch != _connection_epoch:
+        raise MongoUnavailableError("MongoDB connection changed during index initialization")
+    _indexes_ready_epoch = epoch
+
+
+def mongo_indexes_ready() -> bool:
+    """Cached result of all required indexes for the current pool generation."""
+    return _client is not None and _indexes_ready_epoch == _connection_epoch
