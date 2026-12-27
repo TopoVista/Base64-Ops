@@ -105,6 +105,7 @@ jobs:
           node --experimental-strip-types scripts/check-repo-draft.mjs
           node --experimental-strip-types scripts/check-repo-preflight.mjs
           node --experimental-strip-types scripts/check-workflow-recipe.mjs
+          node --experimental-strip-types scripts/check-workflow-recipe-compare.mjs
 
       - name: Frontend Build
         run: |
