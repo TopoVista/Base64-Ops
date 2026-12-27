@@ -15,6 +15,7 @@ import { GitBranch, ShieldCheck, Square, Terminal, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useClerkApiToken } from "@/components/clerk-token-provider";
+import {LocalDictationButton} from "./local-dictation-button";
 
 type SelectedRepo = {
   value: string;
@@ -89,6 +90,7 @@ const ChatInput = ({
   };
 
   const handleSubmit = () => {
+    if (isDemo || !repo || isWorking || pendingApproval) return;
     const trimmed = value.trim();
     if (!trimmed) {
       toast.error("Tell the agent what to inspect or build first");
@@ -137,11 +139,13 @@ const ChatInput = ({
           className="min-h-24 resize-none border-0 bg-transparent text-base text-foreground shadow-none outline-none focus-visible:ring-0"
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
               handleSubmit();
             }
           }}
         />
 
+        {!isDemo&&<LocalDictationButton scope={repo?JSON.stringify([repo.value,branchName]):null} disabled={isWorking||!!pendingApproval||!repo} onDraft={text=>setValue(current=>current?current+" "+text:text)}/>}
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <div className="flex flex-wrap items-center gap-2">
             {isGithubConnected ? (
@@ -218,7 +222,7 @@ const ChatInput = ({
                 Stop
               </Button>
             ) : null}
-            <Button onClick={handleSubmit} disabled={isDemo || !repo || isWorking} className="min-w-32" aria-label="Run repository investigation">
+            <Button onClick={handleSubmit} disabled={isDemo || !repo || isWorking || !!pendingApproval} className="min-w-32" aria-label="Run repository investigation">
               {isWorking ? <Spinner className="size-4" /> : <Terminal className="size-4" />}
               Run Agent
             </Button>
