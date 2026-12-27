@@ -9,7 +9,12 @@ def preview_calendar_handoff(plan):
         "summary": "Base64 Ops incident follow-up",
         "startUtc": plan["startUtc"],
         "endUtc": plan["endUtc"],
-        "status": "tentative",
+        "status": "provider_assigned",
+        "calendarTarget": "primary",
+        "availability": "free",
+        "notifications": "none",
+        "defaultReminders": False,
+        "conference": False,
         "visibility": "private",
         "attendees": [],
     }
@@ -21,6 +26,9 @@ def preview_calendar_handoff(plan):
         "provider": "google_calendar",
         "state": "review_only",
         "authorizationAvailable": False,
+        "scopeGranted": False,
+        "requiredScope": "https://www.googleapis.com/auth/calendar.events",
+        "reservationCreated": False,
         "externalWrites": False,
         "providerReceipt": None,
     }

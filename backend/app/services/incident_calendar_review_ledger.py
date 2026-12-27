@@ -4,13 +4,14 @@ The caller must supply an authenticated, server-resolved owner identity. These
 helpers do not start consent, exchange codes, issue Google requests or expose
 API routes. OAuth and calendar receipts remain separate collections.
 """
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
-from hashlib import sha256
+
 import base64
 import json
 import re
 import secrets
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -88,10 +89,15 @@ class CalendarReviewLedger:
     @classmethod
     def from_mongo(cls, db, *, fernet_key: bytes):
         # Lazy import allows standalone contract testing without Mongo.
+        from bson.codec_options import CodecOptions
         from pymongo.read_concern import ReadConcern
         from pymongo.write_concern import WriteConcern
-        opts = {"write_concern": WriteConcern(w="majority", j=True, wtimeout=5000),
-                "read_concern": ReadConcern("majority")}
+
+        opts = {
+            "write_concern": WriteConcern(w="majority", j=True, wtimeout=5000),
+            "read_concern": ReadConcern("majority"),
+            "codec_options": CodecOptions(tz_aware=True, tzinfo=UTC),
+        }
         return cls(
             db.get_collection("google_calendar_pending_oauth", **opts),
             db.get_collection("google_calendar_intent_ledger", **opts),
@@ -103,7 +109,9 @@ class CalendarReviewLedger:
         state, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = base64.urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         doc = {
-            "_id": sha256(state.encode()).hexdigest(), **owner.fields(), "state": "pending",
+            "_id": sha256(state.encode()).hexdigest(),
+            **owner.fields(),
+            "state": "pending",
             "expiresAt": now + TTL,
             "encrypted": self.cipher.encrypt(json.dumps({"verifier": verifier, "nonce": nonce}).encode()),
         }
@@ -117,8 +125,12 @@ class CalendarReviewLedger:
         if not isinstance(state, str) or not TOKEN_RE.fullmatch(state):
             raise LedgerBlocked("Invalid or expired OAuth callback state.")
         row = await self.flows.find_one_and_update(
-            {"_id": sha256(state.encode()).hexdigest(), **owner.fields(), "state": "pending",
-             "expiresAt": {"$gt": now}},
+            {
+                "_id": sha256(state.encode()).hexdigest(),
+                **owner.fields(),
+                "state": "pending",
+                "expiresAt": {"$gt": now},
+            },
             {"$set": {"state": "consumed", "consumedAt": now}, "$unset": {"encrypted": ""}},
         )
         if row is None:
@@ -138,25 +150,46 @@ class CalendarReviewLedger:
         revision, plan_hash = _hash(revision, REVISION_RE), _hash(plan_hash)
         intent = SyntheticIntent(owner_fields["ownerId"], plan_hash, start, end, google_subject)
         args = intent.arguments()
-        data = {"schema": 1, **owner_fields, "incidentId": incident_id, "revision": revision,
-                "planHash": plan_hash, "googleSubject": google_subject, "scope": SCOPE,
-                "arguments": args}
+        data = {
+            "schema": 1,
+            **owner_fields,
+            "incidentId": incident_id,
+            "revision": revision,
+            "planHash": plan_hash,
+            "googleSubject": google_subject,
+            "scope": SCOPE,
+            "arguments": args,
+        }
         return {**data, "reviewHash": _digest(data)}
 
-    async def reserve(self, owner, *, incident_id, revision, plan_hash, google_subject, start, end,
-                      approved_review_hash, now):
+    async def reserve(
+        self, owner, *, incident_id, revision, plan_hash, google_subject, start, end, approved_review_hash, now
+    ):
         """Only trusted exact reviewed inputs; a single slot per incident/revision, forever."""
         now = _now(now)
-        plan = self.project(owner, incident_id=incident_id, revision=revision, plan_hash=plan_hash,
-                            google_subject=google_subject, start=start, end=end)
+        plan = self.project(
+            owner,
+            incident_id=incident_id,
+            revision=revision,
+            plan_hash=plan_hash,
+            google_subject=google_subject,
+            start=start,
+            end=end,
+        )
         if not secrets.compare_digest(_hash(approved_review_hash), plan["reviewHash"]):
             raise LedgerBlocked("Exact Calendar intent changed.")
         if datetime.fromisoformat(plan["arguments"]["startTime"]) <= now:
             raise LedgerBlocked("Reminder time expired.")
         slot = _digest({"ownerId": owner.internal_id, "incidentId": incident_id, "revision": revision})
         record = {
-            **plan, "_id": slot, "attemptId": secrets.token_urlsafe(32), "state": "reserved",
-            "version": 1, "createdAt": now, "expiresAt": now+TTL, "providerReceipt": None,
+            **plan,
+            "_id": slot,
+            "attemptId": secrets.token_urlsafe(32),
+            "state": "reserved",
+            "version": 1,
+            "createdAt": now,
+            "expiresAt": now + TTL,
+            "providerReceipt": None,
         }
         # Mongo _id uniqueness ensures multiple replicas cannot reserve two
         # attempts. Do not read or reinterpret an uncertain insert as permission.
@@ -168,16 +201,33 @@ class CalendarReviewLedger:
             raise LedgerBlocked("Reservation acknowledgement unavailable; do not retry.")
         return {"slot": slot, "attemptId": record["attemptId"], "reviewHash": plan["reviewHash"]}
 
-    async def _transition(self, owner, *, slot, attempt, review_hash, google_subject, expected_state,
-                          next_state, now, version, fields=None, unset=None):
+    async def _transition(
+        self,
+        owner,
+        *,
+        slot,
+        attempt,
+        review_hash,
+        google_subject,
+        expected_state,
+        next_state,
+        now,
+        version,
+        fields=None,
+        unset=None,
+    ):
         now = _now(now)
         query = {
-            "_id": _hash(slot), **owner.fields(), "attemptId": _identity(attempt),
-            "reviewHash": _hash(review_hash), "googleSubject": _identity(google_subject),
-            "state": expected_state, "version": version, "expiresAt": {"$gt": now},
+            "_id": _hash(slot),
+            **owner.fields(),
+            "attemptId": _identity(attempt),
+            "reviewHash": _hash(review_hash),
+            "googleSubject": _identity(google_subject),
+            "state": expected_state,
+            "version": version,
+            "expiresAt": {"$gt": now},
         }
-        update = {"$set": {"state": next_state, "updatedAt": now, **(fields or {})},
-                  "$inc": {"version": 1}}
+        update = {"$set": {"state": next_state, "updatedAt": now, **(fields or {})}, "$inc": {"version": 1}}
         if unset:
             update["$unset"] = {key: "" for key in unset}
         row = await self.intents.find_one_and_update(query, update)
@@ -187,29 +237,60 @@ class CalendarReviewLedger:
 
     async def consume_initial(self, owner, *, slot, attempt, review_hash, google_subject, now):
         """Durable one-time fence before an initial call; no call actually occurs."""
-        await self._transition(owner, slot=slot, attempt=attempt, review_hash=review_hash,
-                               google_subject=google_subject, expected_state="reserved",
-                               next_state="initial_claimed", version=1, now=now)
+        await self._transition(
+            owner,
+            slot=slot,
+            attempt=attempt,
+            review_hash=review_hash,
+            google_subject=google_subject,
+            expected_state="reserved",
+            next_state="initial_claimed",
+            version=1,
+            now=now,
+        )
 
-    async def store_form(self, owner, *, slot, attempt, review_hash, google_subject, now,
-                         provider_state, provider_message, provider_question):
+    async def store_form(
+        self,
+        owner,
+        *,
+        slot,
+        attempt,
+        review_hash,
+        google_subject,
+        now,
+        provider_state,
+        provider_message,
+        provider_question,
+    ):
         # Opaque continuation server-side only. Exact provider wording is
         # separately bound so UI may display it as text, never follow it.
         values = (provider_state, provider_message, provider_question)
         if any(not isinstance(v, str) or not 0 < len(v) <= 8192 for v in values):
             raise LedgerBlocked("Invalid bounded provider form.")
-        form_hash = _digest({"state": provider_state, "message": provider_message,
-                             "question": provider_question, "review": review_hash})
+        form_hash = _digest(
+            {"state": provider_state, "message": provider_message, "question": provider_question, "review": review_hash}
+        )
         encrypted = self.cipher.encrypt(json.dumps({"state": provider_state}).encode())
-        await self._transition(owner, slot=slot, attempt=attempt, review_hash=review_hash,
-                               google_subject=google_subject, expected_state="initial_claimed",
-                               next_state="form_pending", version=2, now=now,
-                               fields={"formHash": form_hash, "encryptedState": encrypted})
-        return {"formHash": form_hash, "message": provider_message, "question": provider_question,
-                "choices": ["ALLOW_ONCE", "DENY_ONCE"]}
+        await self._transition(
+            owner,
+            slot=slot,
+            attempt=attempt,
+            review_hash=review_hash,
+            google_subject=google_subject,
+            expected_state="initial_claimed",
+            next_state="form_pending",
+            version=2,
+            now=now,
+            fields={"formHash": form_hash, "encryptedState": encrypted},
+        )
+        return {
+            "formHash": form_hash,
+            "message": provider_message,
+            "question": provider_question,
+            "choices": ["ALLOW_ONCE", "DENY_ONCE"],
+        }
 
-    async def decide_form(self, owner, *, slot, attempt, review_hash, google_subject, now,
-                          approved_form_hash, choice):
+    async def decide_form(self, owner, *, slot, attempt, review_hash, google_subject, now, approved_form_hash, choice):
         # Production callers must fresh-check incident provenance and verified
         # subject before invoking. A local deny deliberately consumes the slot.
         if choice not in ("ALLOW_ONCE", "DENY_ONCE"):
@@ -217,14 +298,23 @@ class CalendarReviewLedger:
         if not isinstance(approved_form_hash, str) or not SHA_RE.fullmatch(approved_form_hash):
             raise LedgerBlocked("Invalid form review.")
         query = {
-            "_id": _hash(slot), **owner.fields(), "attemptId": _identity(attempt),
-            "reviewHash": _hash(review_hash), "googleSubject": _identity(google_subject),
-            "state": "form_pending", "version": 3, "expiresAt": {"$gt": _now(now)},
+            "_id": _hash(slot),
+            **owner.fields(),
+            "attemptId": _identity(attempt),
+            "reviewHash": _hash(review_hash),
+            "googleSubject": _identity(google_subject),
+            "state": "form_pending",
+            "version": 3,
+            "expiresAt": {"$gt": _now(now)},
             "formHash": approved_form_hash,
         }
         row = await self.intents.find_one_and_update(
-            query, {"$set": {"state": "form_consumed", "choice": choice, "updatedAt": now},
-                    "$inc": {"version": 1}, "$unset": {"encryptedState": ""}},
+            query,
+            {
+                "$set": {"state": "form_consumed", "choice": choice, "updatedAt": now},
+                "$inc": {"version": 1},
+                "$unset": {"encryptedState": ""},
+            },
         )
         if row is None:
             raise LedgerBlocked("Form stale, expired or already consumed.")
@@ -241,6 +331,9 @@ class CalendarReviewLedger:
         if row is None:
             raise LedgerBlocked("Intent not found.")
         expired = now >= row["expiresAt"]
-        return {"state": ("manual_reconciliation_required" if expired else row["state"]),
-                "providerReceipt": None, "externalWrites": False,
-                "retryAvailable": False}
+        return {
+            "state": ("manual_reconciliation_required" if expired else row["state"]),
+            "providerReceipt": None,
+            "externalWrites": False,
+            "retryAvailable": False,
+        }

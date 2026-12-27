@@ -3,10 +3,10 @@ import {CalendarClock,Download} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {BASE_API_URL} from "@/lib/env";
 import type {IncidentRecord} from "@/types/incident.type";
+import {checkedGooglePreview,type GooglePreview} from "./google-preview-contract";
 
 type Plan = {incidentId:string; accountId:string; planHash:string; revision:string; runId:string; repoId:string; summary:string; description:string; startUtc:string; endUtc:string; source:string; recipients:[]; status:"TENTATIVE"; externalWrites:false};
 type Input={expected_revision:string;expected_updated_at:string;starts_at_utc:string;duration_minutes:number};
-type GooglePreview={accountId:string;incidentId:string;planHash:string;previewHash:string;provider:"google_calendar";state:"review_only";externalWrites:false;authorizationAvailable:false;providerReceipt:null;eventPreview:{summary:string;startUtc:string;endUtc:string;status:"tentative";visibility:"private";attendees:[]}};
 type Export={accountId:string;planHash:string;ics:string;externalWrites:false};
 
 const DOWNLOAD_NAME="base64-incident-followup.ics";
@@ -51,9 +51,7 @@ export function IncidentReviewReminder({incident,accountId,getToken}:{incident:I
     setGooglePreview(null);
     const response=await request<GooglePreview>(incident.id,action,{...input,approved_plan_hash:plan.planHash},token,controller.signal);
     if(!current())return;
-    const event=response.eventPreview;
-    if(response.accountId!==accountId||response.incidentId!==incident.id||response.planHash!==plan.planHash||response.provider!=="google_calendar"||response.state!=="review_only"||response.authorizationAvailable!==false||response.externalWrites!==false||response.providerReceipt!==null||event.startUtc!==plan.startUtc||event.endUtc!==plan.endUtc||event.status!=="tentative"||event.visibility!=="private"||event.attendees.length!==0)throw Error("The reviewed handoff changed.");
-    setGooglePreview(response);
+    setGooglePreview(checkedGooglePreview(response,{accountId,incidentId:incident.id,planHash:plan.planHash,startUtc:plan.startUtc,endUtc:plan.endUtc}));
    }else{
     if(!plan)throw Error("Prepare and inspect the exact draft first.");
     const response=await request<Export>(incident.id,action,{...input,approved_plan_hash:plan.planHash},token,controller.signal);
@@ -81,7 +79,7 @@ export function IncidentReviewReminder({incident,accountId,getToken}:{incident:I
    <p className="mt-3 text-xs text-muted-foreground">The file contains only the shown title, description, exact UTC times and unique plan identifier. No recipients, repository name, logs, credentials or personal details. Import manually if desired.</p>
    <div className="mt-3 flex flex-wrap gap-2"><Button type="button" disabled={busy} onClick={()=>void call("export",preview.input,preview.plan)}><Download className="size-4"/> Confirm &amp; download .ics</Button><Button type="button" variant="outline" disabled={busy} onClick={()=>void call("google-preview",preview.input,preview.plan)}>Review Google handoff</Button><Button type="button" variant="ghost" onClick={clear}>Cancel preview</Button></div>
   </div>}
-  {googlePreview&&<div className="mt-4 rounded-md border p-4 text-sm" role="status"><strong>Google Calendar · review only</strong><p className="mt-2">{googlePreview.eventPreview.summary}</p><p>{googlePreview.eventPreview.startUtc} → {googlePreview.eventPreview.endUtc} (UTC)</p><p>Private · Tentative · No attendees</p><p className="mt-2 text-muted-foreground">Not connected. Authorization and delivery are unavailable; no Google event or receipt exists. Use the .ics download above for manual import.</p></div>}
+  {googlePreview&&<div className="mt-4 rounded-md border p-4 text-sm" role="status"><strong>Google Calendar · review only</strong><p className="mt-2">{googlePreview.eventPreview.summary}</p><p>{googlePreview.eventPreview.startUtc} → {googlePreview.eventPreview.endUtc} (UTC)</p><p>Primary calendar · Private · Free (does not block time) · No attendees, notifications or default reminders</p><p className="mt-2 text-muted-foreground">Different from the tentative .ics file: Google assigns the event status. The Calendar events permission is not granted, no intent is reserved, and authorization and delivery are unavailable. No Google event or receipt exists. Use the .ics download above for manual import.</p></div>}
   {done&&<p role="status" className="mt-3 text-sm text-muted-foreground">Calendar file download requested. No external event created.</p>}
  </section>;
 }

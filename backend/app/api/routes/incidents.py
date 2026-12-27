@@ -4,10 +4,6 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, PlainTextResponse
-
 from app.api.deps import get_current_user
 from app.db.mongo import get_db
 from app.memory.memory_service import MemoryService
@@ -28,6 +24,15 @@ from app.services.incident_export_service import (
     incident_evidence_ids,
     incident_export_markdown,
 )
+from app.services.incident_service import GitHubWebhookService
+from app.services.organization_incident_graph_service import OrganizationIncidentGraphService
+from app.services.prevention_rule_service import PreventionRuleService
+from app.services.redaction_service import RedactionService
+from app.utils.datetime import utc_now
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, PlainTextResponse
+
 from app.services.incident_calendar_review import preview_calendar_handoff
 from app.services.incident_reminder import (
     ReminderConflict,
@@ -36,11 +41,6 @@ from app.services.incident_reminder import (
     plan_reminder,
     render_calendar,
 )
-from app.services.incident_service import GitHubWebhookService
-from app.services.organization_incident_graph_service import OrganizationIncidentGraphService
-from app.services.prevention_rule_service import PreventionRuleService
-from app.services.redaction_service import RedactionService
-from app.utils.datetime import utc_now
 
 router = APIRouter()
 

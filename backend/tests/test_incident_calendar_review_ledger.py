@@ -1,24 +1,31 @@
 import asyncio
+import base64
 import copy
+import unittest
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-import base64
-import unittest
 from types import SimpleNamespace
 
 from cryptography.fernet import Fernet
-from app.services.incident_calendar_review_ledger import CalendarReviewLedger, Owner, LedgerBlocked
+
+from app.services.incident_calendar_review_ledger import CalendarReviewLedger, LedgerBlocked, Owner
 
 OWNER = Owner("fixture-a", "clerk-a")
 OTHER = Owner("fixture-b", "clerk-b")
 NOW = datetime(2026, 12, 27, tzinfo=UTC)
-PLAN = dict(incident_id="incident", revision="a"*40, plan_hash="b"*64,
-            google_subject="synthetic-subject", start="2026-12-28T12:00:00+00:00",
-            end="2026-12-28T12:30:00+00:00")
+PLAN = dict(
+    incident_id="incident",
+    revision="a" * 40,
+    plan_hash="b" * 64,
+    google_subject="synthetic-subject",
+    start="2026-12-28T12:00:00+00:00",
+    end="2026-12-28T12:30:00+00:00",
+)
 
 
 class AtomicFixture:
     """Fake asynchronous Mongo-style collection. Not actual Mongo semantics proof."""
+
     def __init__(self):
         self.rows = {}
         self.acknowledge = True
@@ -30,8 +37,9 @@ class AtomicFixture:
         return SimpleNamespace(acknowledged=self.acknowledge)
 
     def match(self, row, query):
-        return all((k in row and row[k] > v["$gt"]) if isinstance(v, dict)
-                   else row.get(k) == v for k, v in query.items())
+        return all(
+            (k in row and row[k] > v["$gt"]) if isinstance(v, dict) else row.get(k) == v for k, v in query.items()
+        )
 
     async def find_one(self, query):
         return next((copy.deepcopy(r) for r in self.rows.values() if self.match(r, query)), None)
@@ -58,8 +66,13 @@ class LedgerTests(unittest.IsolatedAsyncioTestCase):
     async def reserve(self):
         plan = self.ledger.project(OWNER, **PLAN)
         result = await self.ledger.reserve(OWNER, **PLAN, approved_review_hash=plan["reviewHash"], now=NOW)
-        return dict(slot=result["slot"], attempt=result["attemptId"], review_hash=result["reviewHash"],
-                    google_subject=PLAN["google_subject"], now=NOW)
+        return dict(
+            slot=result["slot"],
+            attempt=result["attemptId"],
+            review_hash=result["reviewHash"],
+            google_subject=PLAN["google_subject"],
+            now=NOW,
+        )
 
     async def test_owner_bound_expiring_one_time_pkce(self):
         flow = await self.ledger.issue_flow(OWNER, now=NOW)
@@ -79,11 +92,11 @@ class LedgerTests(unittest.IsolatedAsyncioTestCase):
             await self.ledger.consume_flow(OWNER, state=flow.state, now=NOW)
         expired = await self.ledger.issue_flow(OWNER, now=NOW)
         with self.assertRaises(LedgerBlocked):
-            await self.ledger.consume_flow(OWNER, state=expired.state, now=NOW+timedelta(minutes=5))
+            await self.ledger.consume_flow(OWNER, state=expired.state, now=NOW + timedelta(minutes=5))
 
     async def test_invalid_review_and_duplicate_concurrent_reservation(self):
         with self.assertRaises(LedgerBlocked):
-            await self.ledger.reserve(OWNER, **PLAN, approved_review_hash="0"*64, now=NOW)
+            await self.ledger.reserve(OWNER, **PLAN, approved_review_hash="0" * 64, now=NOW)
         outcomes = await asyncio.gather(self.reserve(), self.reserve(), return_exceptions=True)
         self.assertEqual(sum(isinstance(v, dict) for v in outcomes), 1)
         self.assertEqual(sum(isinstance(v, LedgerBlocked) for v in outcomes), 1)
@@ -102,19 +115,24 @@ class LedgerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_claim_form_exact_owners_subject_and_state(self):
         ref = await self.reserve()
-        for owner, diff in ((OTHER, {}), (OWNER, {"google_subject": "wrong"}),
-                            (OWNER, {"review_hash": "0"*64})):
+        for owner, diff in ((OTHER, {}), (OWNER, {"google_subject": "wrong"}), (OWNER, {"review_hash": "0" * 64})):
             with self.assertRaises(LedgerBlocked):
                 await self.ledger.consume_initial(owner, **{**ref, **diff})
-        outcomes = await asyncio.gather(self.ledger.consume_initial(OWNER, **ref),
-                                        self.ledger.consume_initial(OWNER, **ref), return_exceptions=True)
+        outcomes = await asyncio.gather(
+            self.ledger.consume_initial(OWNER, **ref), self.ledger.consume_initial(OWNER, **ref), return_exceptions=True
+        )
         self.assertEqual(sum(v is None for v in outcomes), 1)
-        form = await self.ledger.store_form(OWNER, **ref, provider_state="opaque-provider-state",
-                                           provider_message="synthetic review", provider_question="Allow?")
+        form = await self.ledger.store_form(
+            OWNER,
+            **ref,
+            provider_state="opaque-provider-state",
+            provider_message="synthetic review",
+            provider_question="Allow?",
+        )
         self.assertNotIn("opaque-provider-state", str(form))
         self.assertEqual(form["choices"], ["ALLOW_ONCE", "DENY_ONCE"])
         with self.assertRaises(LedgerBlocked):
-            await self.ledger.decide_form(OWNER, **ref, approved_form_hash="0"*64, choice="ALLOW_ONCE")
+            await self.ledger.decide_form(OWNER, **ref, approved_form_hash="0" * 64, choice="ALLOW_ONCE")
         with self.assertRaises(LedgerBlocked):
             await self.ledger.decide_form(OWNER, **ref, approved_form_hash=form["formHash"], choice="ALLOW_TOOL_ALWAYS")
         result = await self.ledger.decide_form(OWNER, **ref, approved_form_hash=form["formHash"], choice="DENY_ONCE")
@@ -128,7 +146,7 @@ class LedgerTests(unittest.IsolatedAsyncioTestCase):
     async def test_uncertain_expired_never_recovers_by_retry(self):
         ref = await self.reserve()
         await self.ledger.consume_initial(OWNER, **ref)
-        status = await self.ledger.read_status(OWNER, slot=ref["slot"], now=NOW+timedelta(minutes=5))
+        status = await self.ledger.read_status(OWNER, slot=ref["slot"], now=NOW + timedelta(minutes=5))
         self.assertEqual(status["state"], "manual_reconciliation_required")
         self.assertFalse(status["retryAvailable"])
         self.assertFalse(status["externalWrites"])

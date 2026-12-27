@@ -1,33 +1,63 @@
 """Offline protocol fixtures: no external connections, OAuth, credentials or writes."""
 
-from datetime import UTC, datetime, timedelta
 import json
 import unittest
+from datetime import UTC, datetime, timedelta
 
 from app.services.incident_calendar_mcp_protocol import (
-    ProtocolBlocked, SCOPE, SyntheticCalendarSession, SyntheticIntent, VERSION,
+    SCOPE,
+    VERSION,
+    ProtocolBlocked,
+    SyntheticCalendarSession,
+    SyntheticIntent,
 )
 
 NOW = datetime(2026, 12, 27, tzinfo=UTC)
-BIND = dict(owner="fixture_owner", google_subject="fixture_subject", current_hash="a"*64, now=NOW)
+BIND = dict(owner="fixture_owner", google_subject="fixture_subject", current_hash="a" * 64, now=NOW)
 GRANT = dict(synthetic_granted_scopes={SCOPE}, broad_scope_reviewed=True, exact_intent_reviewed=True)
 
 
 def session():
-    return SyntheticCalendarSession(SyntheticIntent(
-        BIND["owner"], BIND["current_hash"], "2026-12-28T12:00:00+00:00",
-        "2026-12-28T12:30:00+00:00", BIND["google_subject"],
-    ))
+    return SyntheticCalendarSession(
+        SyntheticIntent(
+            BIND["owner"],
+            BIND["current_hash"],
+            "2026-12-28T12:00:00+00:00",
+            "2026-12-28T12:30:00+00:00",
+            BIND["google_subject"],
+        )
+    )
 
 
 def prompt():
-    return {"jsonrpc": "2.0", "id": 1, "result": {
-        "resultType": "input_required", "requestState": "synthetic opaque state",
-        "inputRequests": {"approval_choice": {"method": "elicitation/create", "params": {
-            "mode": "form", "message": "Synthetic preview text",
-            "requestedSchema": {"type": "object", "required": ["approval_choice"], "properties": {
-                "approval_choice": {"type": "string", "title": "Allow?", "enum": [
-                    "ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"]}}}}}}}}
+    return {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+            "resultType": "input_required",
+            "requestState": "synthetic opaque state",
+            "inputRequests": {
+                "approval_choice": {
+                    "method": "elicitation/create",
+                    "params": {
+                        "mode": "form",
+                        "message": "Synthetic preview text",
+                        "requestedSchema": {
+                            "type": "object",
+                            "required": ["approval_choice"],
+                            "properties": {
+                                "approval_choice": {
+                                    "type": "string",
+                                    "title": "Allow?",
+                                    "enum": ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+                                }
+                            },
+                        },
+                    },
+                }
+            },
+        },
+    }
 
 
 def receive(s, response, now=NOW, media="application/json"):
@@ -38,11 +68,13 @@ def receive(s, response, now=NOW, media="application/json"):
 
 
 class ProtocolTests(unittest.TestCase):
-
     def test_narrow_scope_insufficient_and_explicit_separate_review(self):
-        for change in ({"synthetic_granted_scopes": {"https://www.googleapis.com/auth/calendar.app.created"}},
-                       {"synthetic_granted_scopes": {SCOPE, "https://www.googleapis.com/auth/calendar"}},
-                       {"broad_scope_reviewed": False}, {"exact_intent_reviewed": False}):
+        for change in (
+            {"synthetic_granted_scopes": {"https://www.googleapis.com/auth/calendar.app.created"}},
+            {"synthetic_granted_scopes": {SCOPE, "https://www.googleapis.com/auth/calendar"}},
+            {"broad_scope_reviewed": False},
+            {"exact_intent_reviewed": False},
+        ):
             with self.assertRaises(ProtocolBlocked):
                 session().initial_frame(**BIND, **{**GRANT, **change})
 
@@ -71,7 +103,9 @@ class ProtocolTests(unittest.TestCase):
         retry = s.decide(choice="ALLOW_ONCE", **BIND)
         self.assertEqual(retry["params"]["arguments"], first["params"]["arguments"])
         self.assertEqual(retry["params"]["requestState"], "synthetic opaque state")
-        self.assertEqual(retry["params"]["inputResponses"]["approval_choice"]["content"]["approval_choice"], "ALLOW_ONCE")
+        self.assertEqual(
+            retry["params"]["inputResponses"]["approval_choice"]["content"]["approval_choice"], "ALLOW_ONCE"
+        )
         with self.assertRaises(ProtocolBlocked):
             s.decide(choice="ALLOW_ONCE", **BIND)
         result = receive(s, {"jsonrpc": "2.0", "id": 2, "result": {"resultType": "complete"}})
@@ -82,13 +116,18 @@ class ProtocolTests(unittest.TestCase):
         s.initial_frame(**BIND, **GRANT)
         receive(s, prompt())
         retry = s.decide(choice="DENY_ONCE", **BIND)
-        self.assertEqual(retry["params"]["inputResponses"]["approval_choice"]["content"]["approval_choice"], "DENY_ONCE")
+        self.assertEqual(
+            retry["params"]["inputResponses"]["approval_choice"]["content"]["approval_choice"], "DENY_ONCE"
+        )
 
     def test_no_persistent_approval_or_stale_owner_grant(self):
-        for choice, changes in (("ALLOW_TOOL_ALWAYS", {}), ("ALLOW_ONCE", {"owner": "wrong"}),
-                                ("ALLOW_ONCE", {"google_subject": "other"}),
-                                ("ALLOW_ONCE", {"current_hash": "b"*64}),
-                                ("ALLOW_ONCE", {"now": NOW+timedelta(minutes=5)})):
+        for choice, changes in (
+            ("ALLOW_TOOL_ALWAYS", {}),
+            ("ALLOW_ONCE", {"owner": "wrong"}),
+            ("ALLOW_ONCE", {"google_subject": "other"}),
+            ("ALLOW_ONCE", {"current_hash": "b" * 64}),
+            ("ALLOW_ONCE", {"now": NOW + timedelta(minutes=5)}),
+        ):
             s = session()
             s.initial_frame(**BIND, **GRANT)
             receive(s, prompt())
