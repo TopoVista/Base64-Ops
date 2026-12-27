@@ -11,3 +11,11 @@ The exported JSON packet includes the pinned baseline metadata, exact candidate 
 CI recurrence review independently evaluates a user-defined threshold of unmatched failed attempts in imported summary groups. It is a local rule evaluation only, not a persistent alarm or evidence of a currently failing service. The unsent email draft can be previewed and downloaded; it is never sent automatically.
 
 Test with `cd client && node --experimental-strip-types scripts/check-repo-draft.mjs`. Included in the frontend CI step. Browser-local Web Crypto required for hash generation.
+
+## Read-only preflight from a local inventory
+
+The existing authorized file-tree endpoint is bounded and does not certify completeness. The studio therefore does **not** infer remote destination absence or issue a new GitHub request. You may optionally import a 32 KB, schema-v1 authorized redacted JSON summary with `repo`, `observedSha`, `baselinePath`, `baselineHash` (null when unavailable), a user-declared `complete` flag and up to 200 unique direct workflow paths. The downloadable example is synthetic and deliberately incomplete. Do not include file contents, tokens, logs or personal data.
+
+The local preflight identifies wrong target/baseline, stale full commit, existing candidate path, missing digest or incomplete inventory, and invalid/unavailable input. A matching full SHA, baseline hash and user-declared complete inventory with no listed candidate only means **ready for external review based on the supplied summary**; it is not provider verification. Unknown/failed supplied preflight blocks its associated export. Clearing the summary returns the original unverified-draft workflow and resets acknowledgement; it does not establish destination absence. A successful local preflight is included in the packet. External review still must verify the revision and destination, and apply any separately authorized candidate.
+
+Regression command `cd client && node --experimental-strip-types scripts/check-repo-preflight.mjs` creates a disposable local Git fixture, reads the real HEAD, committed baseline digest and tree inventory, verifies no state change during preflight, then adds a synthetic candidate in that disposable fixture to exercise stale and collision outcomes. No connected repository or remote CI is used. It is not a live GitHub integration.
