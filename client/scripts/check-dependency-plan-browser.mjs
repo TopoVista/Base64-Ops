@@ -15,10 +15,15 @@ try {
  for(const width of [1440,390,320]){
   const context=await browser.newContext({viewport:{width,height:900},reducedMotion:"reduce",serviceWorkers:"block"});
   const unexpected=[];
+  const blockedLegacyStyles=[];
   await context.route("**/*",async route=>{
    const url=new URL(route.request().url());
    if(url.origin===baseUrl){await route.continue();return}
-   unexpected.push(url.origin);
+   // Existing index.html references Inter remotely; Workflow Studio uses bundled Geist.
+   // Keep the legacy stylesheet offline as well, and reject every other external request.
+   if(url.href==="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap" &&
+      route.request().resourceType()==="stylesheet") blockedLegacyStyles.push(url.href);
+   else unexpected.push(url.origin);
    await route.abort();
   });
   try {
@@ -33,6 +38,11 @@ try {
    await summary.focus();
    await summary.press("Enter");
    assert.notEqual(await panel.getAttribute("open"),null);
+   const font=await panel.evaluate(async el=>{
+      await document.fonts.ready;
+      return {family:getComputedStyle(el).fontFamily,loaded:[...document.fonts].some(face=>face.family.includes("Geist")&&face.status==="loaded")};
+   });
+   assert.ok(font.family.includes("Geist")&&font.loaded,`${width}: locally bundled Geist must load`);
    const words=await panel.innerText();
    for(const expected of ["2 levels","3 draft jobs","Level 1","Level 2","After Lint, Test suite","No upstream check","not a synchronized schedule"])
     assert.ok(words.includes(expected),`${width}: missing ${expected}`);
@@ -60,9 +70,11 @@ try {
    await summary.focus();
    await summary.press("Enter");
    assert.equal(await panel.getAttribute("open"),null);
-   assert.deepEqual(unexpected,[],`${width}: non-local browser requests blocked`);
+   assert.deepEqual(unexpected,[],`${width}: unexpected non-local browser requests blocked`);
+   assert.ok(blockedLegacyStyles.length<=1,`${width}: repeated legacy stylesheet request`);
+   console.log(`${width}px: legacy Inter stylesheet attempts blocked: ${blockedLegacyStyles.length}; bundled Geist loaded`);
    assert.deepEqual(errors,[],`${width}: page errors`);
-   console.log(`${width}px: keyboard disclosure, graph invalidation/recovery, standard gate, overflow, no external requests passed`);
+   console.log(`${width}px: keyboard disclosure, graph invalidation/recovery, standard gate, overflow, no external fetches passed`);
   }finally{await context.close()}
  }
 }finally{await browser.close()}
