@@ -95,6 +95,10 @@ jobs:
           node scripts/check-incident-inbox.cjs
           node --experimental-strip-types scripts/check-release-desk.mjs
           node --experimental-strip-types scripts/check-capacity-planner.mjs
+          node --experimental-strip-types scripts/check-workflow-studio.mjs
+          node --experimental-strip-types scripts/check-workflow-retry.mjs
+          node --experimental-strip-types scripts/check-company-standard.mjs
+          node --experimental-strip-types scripts/check-workflow-events.mjs
 
       - name: Frontend Build
         run: |
