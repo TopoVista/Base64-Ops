@@ -103,6 +103,7 @@ jobs:
           node --experimental-strip-types scripts/check-guided-plan.mjs
           node --experimental-strip-types scripts/check-ci-recurrence.mjs
           node --experimental-strip-types scripts/check-repo-draft.mjs
+          node --experimental-strip-types scripts/check-repo-preflight.mjs
 
       - name: Frontend Build
         run: |

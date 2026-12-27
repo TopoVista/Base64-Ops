@@ -1,4 +1,5 @@
 import type {Workflow} from "./model.ts";
+import {inspectPreflight} from "./preflight.ts";
 import {compileStandardDraft,inspectStandard,parseStandard,type CompanyStandard} from "./standards.ts";
 export const DRAFT_PATH=".github/workflows/base64-local-review.yml";
 export type Target={schemaVersion:1;repo:string;baseSha:string;baselinePath:string;baselineHash:string;source:"workspace-snapshot"|"manual-unverified"};
@@ -36,8 +37,10 @@ export function plannedBudget(workflow:Workflow,input:BudgetInput){
  const checkJobs=workflow.steps.filter(s=>["lint","test","build"].includes(s.id)).length;
  return {currency:input.currency,checkJobs,estimatedMinutes:checkJobs*input.minutesPerJob,estimatedCost:Math.round(checkJobs*input.minutesPerJob*input.ratePerMinute*10000)/10000,source:"user-supplied estimate only; retries, queue, provider billing and concurrent runs excluded"};
 }
-export async function draftPacket(workflow:Workflow,standard:CompanyStandard,target:unknown,acknowledged:boolean,budget?:BudgetInput){
+export async function draftPacket(workflow:Workflow,standard:CompanyStandard,target:unknown,acknowledged:boolean,budget?:BudgetInput,inventory?:unknown){
  const pinned=parseTarget(target);if(acknowledged!==true)throw Error("Acknowledge the external review and new-file collision check.");
+ const preflight=inventory===undefined?null:inspectPreflight(pinned,inventory);
+ if(preflight&&preflight.status!=="ready-for-external-review")throw Error("Supplied preflight does not support this exact draft. Resolve or clear it.");
  const policy=parseStandard(standard),yaml=compileStandardDraft(workflow,policy,true),draftHash=await hashBytes(new TextEncoder().encode(yaml));
- return {schemaVersion:1,scope:"local-manual-ci-candidate",target:pinned,candidate:{path:DRAFT_PATH,operation:"propose-new-file-only",sha256:draftHash,content:yaml},policy,findings:inspectStandard(workflow,policy),estimate:budget?plannedBudget(workflow,budget):null,externalReviewRequired:true,providerVerified:false,baselineModified:false,destinationAbsenceVerified:false,ciExecuted:false};
+ return {schemaVersion:1,scope:"local-manual-ci-candidate",target:pinned,candidate:{path:DRAFT_PATH,operation:"propose-new-file-only",sha256:draftHash,content:yaml},policy,findings:inspectStandard(workflow,policy),estimate:budget?plannedBudget(workflow,budget):null,preflight,externalReviewRequired:true,providerVerified:false,baselineModified:false,destinationAbsenceVerified:false,ciExecuted:false};
 }
