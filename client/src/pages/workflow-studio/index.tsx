@@ -1,4 +1,4 @@
-import {useMemo,useState} from "react";
+import {useMemo,useState,useRef} from "react";
 import {Link,useLocation} from "react-router-dom";
 import {ArrowDownToLine,ArrowUpRight,Check,ChevronDown,CircleAlert,GitBranch,GitPullRequest,Package,ClipboardCheck,Terminal,Boxes,FileText,ShieldCheck,Plus,Play,RotateCcw,Link2,Trash2,Workflow as WorkflowIcon,Settings2} from "lucide-react";
 import {addStep,connect,KINDS,LABELS,removeStep,SCENARIOS,simulate,template,validate} from "./model";
@@ -9,6 +9,7 @@ import {EventPanel} from "./event-panel";
 import {makeRunEvents,type StreamEvent} from "./events.ts";
 import {GuidedSetup} from "./guided-panel";
 import type {GuidedPlan} from "./guided-plan.ts";
+import {RecipePanel} from "./recipe-panel";
 import {RepoDraftPanel} from "./repo-draft-panel";
 import "./studio.css";
 
@@ -28,6 +29,8 @@ export default function WorkflowStudio(){
  const [standard,setStandard]=useState<CompanyStandard>(DEFAULT_STANDARD);
  const [standardError,setStandardError]=useState("");
  const [guided,setGuided]=useState<GuidedPlan|null>(null);
+ const [recipeReset,setRecipeReset]=useState({locationKey:"",epoch:0});
+ const targetEpoch=recipeReset.locationKey===location.key?recipeReset.epoch:0;const currentEpoch=useRef(targetEpoch);currentEpoch.current=targetEpoch;
  const findings=useMemo(()=>standardError?[{id:"import",label:"Standard import",status:"blocked" as const,detail:standardError}]:inspectStandard(workflow,standard),[workflow,standard,standardError]);
  const standardsPass=findings.every(f=>f.status==="pass");
  const changeStandard=(next:CompanyStandard)=>{setStandard(parseStandard(next));setExportAllowed(false);setStandardError("");setGuided(null)};
@@ -45,7 +48,8 @@ export default function WorkflowStudio(){
  <section className="ws-workbench" aria-labelledby="ws-workbench-title">
  <div className="ws-toolbar"><div><h1 id="ws-workbench-title">{workflow.stack==="node"?"Node.js":"Python"} CI pipeline</h1><p>Visual pipeline builder · local simulation and manual CI drafts</p></div><label className="ws-select"><span>Template</span><select aria-label="Template" value={workflow.stack} onChange={e=>switchStack(e.target.value as Stack)}><option value="node">Node.js / npm</option><option value="python">Python / pytest</option></select><ChevronDown size={14}/></label><button className="ws-button ws-policy-status" onClick={()=>{setView("standard");document.getElementById("ws-evidence")?.scrollIntoView({block:"nearest"})}}>{standardsPass?<Check size={15}/>:<CircleAlert size={15}/>} {standardsPass?"Standard passes":"Standard blocks export"}</button><button className="ws-button ws-muted" onClick={()=>switchStack(workflow.stack)}><RotateCcw size={15}/> Reset</button><button className="ws-button ws-primary" onClick={execute} disabled={!valid}><Play size={16} fill="currentColor"/> Simulate run</button></div>
  <GuidedSetup standard={standard} blocked={!!standardError} plan={guided} currentStack={workflow.stack} onApply={plan=>{update(plan.workflow);setGuided(plan);setSelected("setup");setFrom("setup");setTo(plan.workflow.steps.some(s=>s.id==="lint")?"lint":"test");setView("standard")}}/>
- <RepoDraftPanel key={location.key} initial={(location.state as {draftTarget?:unknown}|null)?.draftTarget} workflow={workflow} standard={standard} blocked={!valid||!standardsPass} onDownload={data=>download("base64-revision-review.json",data,"application/json")}/>
+ <RecipePanel workflow={workflow} standard={standard} blocked={!!standardError} onApply={next=>{update(next);currentEpoch.current=targetEpoch+1;setRecipeReset({locationKey:location.key,epoch:targetEpoch+1});setSelected("setup");setFrom("setup");setTo(next.steps.some(s=>s.id==="lint")?"lint":"test");setView("standard")}} onDownload={data=>download("base64-workflow-recipe.json",data,"application/json")}/>
+ <RepoDraftPanel key={location.key+":"+targetEpoch} initial={targetEpoch===0?(location.state as {draftTarget?:unknown}|null)?.draftTarget:undefined} workflow={workflow} standard={standard} blocked={!valid||!standardsPass} onDownload={data=>{if(currentEpoch.current===targetEpoch)download("base64-revision-review.json",data,"application/json")}}/>
  <div className="ws-workgrid"><aside className="ws-left"><div className="ws-panel-head"><h3>Step library</h3><span>{workflow.steps.length}/8</span></div><p className="ws-muted-text">Add optional checks or review to this workflow.</p>
  <div className="ws-library">{graphNodes.map(id=>{const Icon=icons[id],exists=workflow.steps.some(s=>s.id===id);return <button className={selected===id?"is-selected":""} key={id} disabled={!exists} onClick={()=>setSelected(id)}><span className={`ws-icon ws-icon-${id}`}><Icon size={16}/></span><span><strong>{LABELS[id].name}</strong><small>{LABELS[id].group}</small></span>{exists?<Check size={13} className="ws-included"/>:<Plus size={13}/>}</button>})}</div>
  {available.length>0?<div className="ws-add"><label htmlFor="ws-add-node">Add missing step</label><select id="ws-add-node" value={available.includes(add)?add:available[0]} onChange={e=>setAdd(e.target.value as Kind)}>{available.map(id=><option key={id} value={id}>{LABELS[id].name}</option>)}</select><button className="ws-button" onClick={()=>tryAction(()=>{const id=available.includes(add)?add:available[0];update(addStep(workflow,id));setSelected(id)})}><Plus size={14}/> Add step</button></div>:<p className="ws-footnote">All supported steps added.</p>}
