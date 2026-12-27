@@ -1,5 +1,4 @@
 import pytest
-
 from pymongo.errors import ServerSelectionTimeoutError
 
 from app.core.config import Settings
