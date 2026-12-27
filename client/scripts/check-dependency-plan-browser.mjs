@@ -1,0 +1,68 @@
+/* Synthetic public Workflow Studio UI check. No external services or real repositories. */
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+const modulePath=process.env.PLAYWRIGHT_MODULE;
+if(!modulePath) throw Error("PLAYWRIGHT_MODULE must point to the isolated CI Playwright install.");
+const {chromium}=await import(pathToFileURL(modulePath).href);
+const baseUrl="http://127.0.0.1:4173";
+const artifacts=process.env.BROWSER_QA_ARTIFACTS;
+if(!artifacts) throw Error("BROWSER_QA_ARTIFACTS is required.");
+await mkdir(artifacts,{recursive:true});
+const browser=await chromium.launch({headless:true});
+try {
+ for(const width of [1440,390,320]){
+  const context=await browser.newContext({viewport:{width,height:900},reducedMotion:"reduce",serviceWorkers:"block"});
+  const unexpected=[];
+  await context.route("**/*",async route=>{
+   const url=new URL(route.request().url());
+   if(url.origin===baseUrl){await route.continue();return}
+   unexpected.push(url.origin);
+   await route.abort();
+  });
+  try {
+   const page=await context.newPage();
+   const errors=[];
+   page.on("pageerror",err=>errors.push(err.message));
+   await page.goto(baseUrl,{waitUntil:"domcontentloaded",timeout:30000});
+   const panel=page.locator(".ws-dependency-plan");
+   const summary=panel.locator("summary");
+   await summary.waitFor({state:"visible",timeout:30000});
+   assert.equal(await panel.getAttribute("open"),null);
+   await summary.focus();
+   await summary.press("Enter");
+   assert.notEqual(await panel.getAttribute("open"),null);
+   const words=await panel.innerText();
+   for(const expected of ["2 levels","3 draft jobs","Level 1","Level 2","After Lint, Test suite","No upstream check","not a synchronized schedule"])
+    assert.ok(words.includes(expected),`${width}: missing ${expected}`);
+   const geometry=await panel.evaluate(el=>({panel:el.clientWidth,panelContent:el.scrollWidth,
+      page:document.documentElement.clientWidth,pageContent:document.documentElement.scrollWidth}));
+   assert.ok(geometry.panelContent<=geometry.panel+1,`${width}: panel horizontal overflow ${JSON.stringify(geometry)}`);
+   assert.ok(geometry.pageContent<=geometry.page+1,`${width}: page horizontal overflow ${JSON.stringify(geometry)}`);
+   await panel.screenshot({path:join(artifacts,`dependency-${width}.png`),animations:"disabled"});
+   await page.screenshot({path:join(artifacts,`workflow-viewport-${width}.png`),animations:"disabled"});
+   // Company-standard conflict must remain a draft block, not a success state.
+   const max=page.locator("#ws-policy-max");
+   await max.selectOption("0");
+   await panel.getByText("Company standard blocks export. These are proposed dependencies only.",{exact:true}).waitFor({state:"visible"});
+   await max.selectOption("2");
+   assert.equal(await panel.getByText("Company standard blocks export. These are proposed dependencies only.",{exact:true}).count(),0);
+   // Editing the visual graph invalidates the explanation immediately.
+   await page.getByRole("button",{name:"Remove connection Install dependencies to Lint",exact:true}).click();
+   await panel.getByText("Fix the graph connections to see a draft dependency plan.",{exact:true}).waitFor({state:"visible"});
+   assert.equal(await panel.getByRole("list",{name:"Check dependency levels"}).count(),0);
+   await page.getByRole("combobox",{name:"From",exact:true}).selectOption("setup");
+   await page.getByRole("combobox",{name:"To",exact:true}).selectOption("lint");
+   await page.getByRole("button",{name:"Connect",exact:true}).click();
+   await panel.getByText("After Lint, Test suite",{exact:true}).waitFor({state:"visible"});
+   // Collapsing by keyboard hides the result and never requires a network request.
+   await summary.focus();
+   await summary.press("Enter");
+   assert.equal(await panel.getAttribute("open"),null);
+   assert.deepEqual(unexpected,[],`${width}: non-local browser requests blocked`);
+   assert.deepEqual(errors,[],`${width}: page errors`);
+   console.log(`${width}px: keyboard disclosure, graph invalidation/recovery, standard gate, overflow, no external requests passed`);
+  }finally{await context.close()}
+ }
+}finally{await browser.close()}
