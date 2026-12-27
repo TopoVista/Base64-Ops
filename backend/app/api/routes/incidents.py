@@ -28,8 +28,14 @@ from app.services.incident_export_service import (
     incident_evidence_ids,
     incident_export_markdown,
 )
+from app.services.incident_reminder import (
+    ReminderConflict,
+    ReminderDraft,
+    ReminderExport,
+    plan_reminder,
+    render_calendar,
+)
 from app.services.incident_service import GitHubWebhookService
-from app.services.incident_reminder import ReminderDraft, ReminderExport, ReminderConflict, plan_reminder, render_calendar
 from app.services.organization_incident_graph_service import OrganizationIncidentGraphService
 from app.services.prevention_rule_service import PreventionRuleService
 from app.services.redaction_service import RedactionService
@@ -486,16 +492,28 @@ async def _review_reminder_plan(incident_id, payload, user):
 
 
 @router.post("/{incident_id}/review-reminder/draft")
-async def prepare_review_reminder(incident_id: str, payload: ReminderDraft, user: dict = Depends(get_current_user)) -> dict:
+async def prepare_review_reminder(
+    incident_id: str, payload: ReminderDraft, user: dict = Depends(get_current_user)
+) -> dict:
     return await _review_reminder_plan(incident_id, payload, user)
 
 
 @router.post("/{incident_id}/review-reminder/export")
-async def export_review_reminder(incident_id: str, payload: ReminderExport, user: dict = Depends(get_current_user)) -> dict:
+async def export_review_reminder(
+    incident_id: str, payload: ReminderExport, user: dict = Depends(get_current_user)
+) -> dict:
     plan = await _review_reminder_plan(incident_id, payload, user)
     if plan["planHash"] != payload.approved_plan_hash:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Incident or exact reviewed reminder changed. Prepare a new preview.")
-    return {"planHash":plan["planHash"], "accountId":plan["accountId"], "ics":render_calendar(plan), "externalWrites":False}
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Incident or exact reviewed reminder changed. Prepare a new preview.",
+        )
+    return {
+        "planHash": plan["planHash"],
+        "accountId": plan["accountId"],
+        "ics": render_calendar(plan),
+        "externalWrites": False,
+    }
 
 
 @router.put("/{incident_id}/feedback")
