@@ -6,6 +6,7 @@ import { createElement, lazy } from "react";
 const SignInPage = lazy(() => import("@/pages/auth/sign-in"));
 const SignUpPage = lazy(() => import("@/pages/auth/sign-up"));
 const WorkflowStudio = lazy(() => import("@/pages/workflow-studio"));
+const CiReview = lazy(() => import("@/pages/ci-review"));
 const CapacityPlanner = lazy(() => import("@/pages/capacity-planner"));
 const LandingPage = lazy(() => import("@/pages/landing"));
 const ReleaseDesk = lazy(() => import("@/pages/release-desk"));
@@ -47,6 +48,7 @@ const SessionRedirect = () => {
 export const PUBLIC_ROUTES = {
   LANDING: "/",
   LEGACY: "/legacy",
+  CI_REVIEW: "/ci-review",
   DEMO: "/demo",
   GUIDE: "/guide",
 };
@@ -102,6 +104,7 @@ export const publicRoutesPaths = [
     path: PUBLIC_ROUTES.LANDING,
     element: WorkflowStudio,
   },
+  { path: PUBLIC_ROUTES.CI_REVIEW, element: CiReview },
   {
     path: PUBLIC_ROUTES.LEGACY,
     element: LandingPage,

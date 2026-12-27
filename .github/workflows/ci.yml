@@ -101,6 +101,7 @@ jobs:
           node --experimental-strip-types scripts/check-workflow-events.mjs
           node --experimental-strip-types scripts/check-local-dictation.mjs
           node --experimental-strip-types scripts/check-guided-plan.mjs
+          node --experimental-strip-types scripts/check-ci-recurrence.mjs
 
       - name: Frontend Build
         run: |
