@@ -11,6 +11,7 @@ import {GuidedSetup} from "./guided-panel";
 import type {GuidedPlan} from "./guided-plan.ts";
 import {RecipePanel} from "./recipe-panel";
 import {RepoDraftPanel} from "./repo-draft-panel";
+import {DependencyPlanPanel} from "./dependency-panel";
 import "./studio.css";
 
 const icons={trigger:GitPullRequest,checkout:GitBranch,setup:Package,lint:Terminal,test:ClipboardCheck,build:Boxes,review:ShieldCheck,report:FileText};
@@ -72,6 +73,7 @@ export default function WorkflowStudio(){
  <div className="ws-canvas-foot"><span>{workflow.steps.length} nodes · {workflow.edges.length} connections</span><span role="status" className="ws-canvas-selection">Inspecting {LABELS[selected].name} · {selectedEdges.length} {selectedEdges.length===1?"connection":"connections"}</span><span>Scroll horizontally to inspect the full graph</span></div>
  <div className="ws-wire"><label>From<select aria-label="From" value={from} onChange={e=>setFrom(e.target.value as Kind)}>{workflow.steps.map(s=><option key={s.id} value={s.id}>{LABELS[s.id].name}</option>)}</select></label><label>To<select aria-label="To" value={to} onChange={e=>setTo(e.target.value as Kind)}>{workflow.steps.map(s=><option key={s.id} value={s.id}>{LABELS[s.id].name}</option>)}</select></label><button className="ws-button" onClick={()=>tryAction(()=>update(connect(workflow,from,to)))}><Link2 size={15}/> Connect</button></div>
  {issues.length>0&&<div className="ws-warning" role="status">{issues.map(issue=><div key={issue}>{issue}</div>)}</div>}
+ <DependencyPlanPanel workflow={workflow} standardPass={standardsPass}/>
  </section>
  <aside className="ws-right" id="ws-inspector" aria-label="Selected step inspector"><div className="ws-panel-head"><h3>Inspector</h3><Settings2 size={15}/></div><div className="ws-inspect-title"><span className={`ws-icon ws-icon-${selected}`}><SelectedIcon size={20}/></span><div><strong>{LABELS[selected].name}</strong><small>{LABELS[selected].subtitle}</small></div></div>
  {step&&selected==="setup"?<div className="ws-field"><label htmlFor="ws-retry">Transient retry budget</label><select id="ws-retry" value={step.retry} onChange={e=>update({...workflow,steps:workflow.steps.map(s=>s.id===selected?{...s,retry:Number(e.target.value)}:s)})}><option value={0}>0 · stop immediately</option><option value={1}>1 · one retry</option><option value={2}>2 · two retries</option></select><p>Observe → classify → retry → verify. The simulator retries the fixture. Exported CI retries only narrowly classified temporary install-network errors, per check job.</p></div>:<div className="ws-note"><ShieldCheck size={17}/><p>{selected==="review"?"This step marks the human decision boundary. Simulation cannot authorize real changes.":"This step does not run commands or call an external service in the local simulator."}</p></div>}

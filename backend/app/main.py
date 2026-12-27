@@ -17,7 +17,17 @@ from app.billing.usage_service import UsageService
 from app.core.access_logging import configure_access_log_redaction
 from app.core.config import get_settings
 from app.core.rate_limit import InMemoryRateLimitStore, RedisRateLimitStore
-from app.db.mongo import MongoUnavailableError, close_mongo, connect_mongo, get_db, mongo_is_connected, ping_mongo
+from app.db.mongo import (
+    MongoUnavailableError,
+    begin_index_initialization,
+    close_mongo,
+    complete_index_initialization,
+    connect_mongo,
+    get_db,
+    mongo_indexes_ready,
+    mongo_is_connected,
+    ping_mongo,
+)
 from app.intelligence.graph.store import EngineeringGraphStore
 from app.intelligence.impact.store import ChangeImpactStore
 from app.services.assurance_ledger_service import AssuranceLedgerService
@@ -47,6 +57,7 @@ async def _ensure_database_indexes() -> None:
     as the initial path before database-backed traffic resumes.
     """
 
+    epoch = begin_index_initialization()
     await UsageService().ensure_indexes()
     await BillingService().ensure_indexes()
     await BackgroundJobService().ensure_indexes()
@@ -66,6 +77,7 @@ async def _ensure_database_indexes() -> None:
         name="incidents_prevention_history",
     )
     await ensure_user_indexes()
+    complete_index_initialization(epoch)
 
 
 async def _retry_mongo_connection() -> None:
@@ -187,10 +199,17 @@ if settings.trusted_hosts.strip():
 @app.get("/health")
 async def health() -> dict[str, str]:
     database_connected = mongo_is_connected()
+    indexes_ready = database_connected and mongo_indexes_ready()
+    message = (
+        "Server is running" if indexes_ready else
+        "Server is running; required MongoDB indexes are pending" if database_connected else
+        "Server is running with MongoDB unavailable"
+    )
     return {
-        "message": "Server is running" if database_connected else "Server is running with MongoDB unavailable",
-        "status": "healthy" if database_connected else "degraded",
+        "message": message,
+        "status": "healthy" if indexes_ready else "degraded",
         "database": "connected" if database_connected else "unavailable",
+        "indexes": "ready" if indexes_ready else "pending" if database_connected else "unavailable",
         "stack": "fastapi-langgraph-clerk",
     }
 
@@ -206,7 +225,6 @@ async def readiness() -> JSONResponse:
     Base64 data and entitlement invariants require MongoDB.
     """
 
-    connected = mongo_is_connected()
     limiter_required = settings.rate_limit_enabled and settings.rate_limit_fail_closed
     limiter_connected = True
     if limiter_required:
@@ -214,13 +232,18 @@ async def readiness() -> JSONResponse:
             limiter_connected = await rate_limit_store.is_available()
         except Exception:
             limiter_connected = False
-    ready = connected and limiter_connected
+    # The limiter await may overlap a pool replacement or recovery. Read the
+    # synchronous cached pool/index status together only after that await.
+    connected = mongo_is_connected()
+    indexes_ready = connected and mongo_indexes_ready()
+    ready = connected and indexes_ready and limiter_connected
     return JSONResponse(
         status_code=200 if ready else 503,
         headers={"Cache-Control": "no-store"},
         content={
             "status": "ready" if ready else "not_ready",
             "database": "connected" if connected else "unavailable",
+            "indexes": "ready" if indexes_ready else "pending" if connected else "unavailable",
             "rateLimit": "connected" if limiter_connected else "unavailable",
         },
     )

@@ -104,6 +104,7 @@ async def test_readiness_refuses_customer_traffic_when_database_is_unavailable(m
 
 async def test_readiness_accepts_traffic_only_after_database_connection(monkeypatch) -> None:
     monkeypatch.setattr(main, "mongo_is_connected", lambda: True)
+    monkeypatch.setattr(main, "mongo_indexes_ready", lambda: True)
 
     response = await main.readiness()
 
@@ -117,6 +118,7 @@ async def test_readiness_refuses_customer_traffic_when_fail_closed_rate_limits_a
             return False
 
     monkeypatch.setattr(main, "mongo_is_connected", lambda: True)
+    monkeypatch.setattr(main, "mongo_indexes_ready", lambda: True)
     monkeypatch.setattr(main, "rate_limit_store", UnavailableRateLimitStore())
     monkeypatch.setattr(main, "settings", main.settings.model_copy(update={"rate_limit_fail_closed": True}))
 
@@ -143,3 +145,96 @@ def test_cors_does_not_allow_ambient_browser_credentials() -> None:
 
     assert cors.kwargs["allow_credentials"] is False
     assert "PUT" in cors.kwargs["allow_methods"]
+
+
+async def test_connected_pool_with_pending_indexes_is_not_ready(monkeypatch) -> None:
+    monkeypatch.setattr(main, "mongo_is_connected", lambda: True)
+    monkeypatch.setattr(main, "mongo_indexes_ready", lambda: False)
+    health = await main.health()
+    assert health["database"] == "connected"
+    assert health["indexes"] == "pending"
+    assert health["status"] == "degraded"
+    response = await main.readiness()
+    assert response.status_code == 503
+    assert b'"indexes":"pending"' in response.body
+
+
+async def test_readiness_rechecks_pool_after_rate_limit_await(monkeypatch) -> None:
+    state = {"indexes_ready": True}
+
+    class ReplacingLimiter:
+        async def is_available(self) -> bool:
+            # A pool replacement starts while readiness awaits a dependency.
+            state["indexes_ready"] = False
+            return True
+
+    monkeypatch.setattr(main, "mongo_is_connected", lambda: True)
+    monkeypatch.setattr(main, "mongo_indexes_ready", lambda: state["indexes_ready"])
+    monkeypatch.setattr(main, "rate_limit_store", ReplacingLimiter())
+    monkeypatch.setattr(main, "settings", main.settings.model_copy(update={
+        "rate_limit_enabled": True, "rate_limit_fail_closed": True,
+    }))
+    response = await main.readiness()
+    assert response.status_code == 503
+    assert b'"rateLimit":"connected"' in response.body
+    assert b'"indexes":"pending"' in response.body
+
+
+async def test_index_initializer_marks_completion_only_after_all_indexes(monkeypatch) -> None:
+    import pytest
+
+    calls: list[str] = []
+
+    class Service:
+        async def ensure_indexes(self) -> None:
+            calls.append("service")
+
+    class Incidents:
+        async def create_index(self, *_args, **_kwargs) -> None:
+            calls.append("incident")
+
+    class Database:
+        incidents = Incidents()
+
+    async def ordinary_index() -> None:
+        calls.append("function")
+
+    def begin() -> int:
+        calls.append("begin")
+        return 7
+
+    def complete(epoch: int) -> None:
+        assert epoch == 7
+        calls.append("complete")
+
+    async def last_index() -> None:
+        calls.append("last")
+
+    monkeypatch.setattr(main, "begin_index_initialization", begin)
+    monkeypatch.setattr(main, "complete_index_initialization", complete)
+    for name in (
+        "UsageService", "BillingService", "BackgroundJobService", "AssuranceLedgerService",
+        "PolicyAuthorityService", "GitHubWebhookService", "PreventionRuleService",
+        "CandidateVerificationService", "CounterfactualVerificationService",
+        "OrganizationIncidentGraphService", "EngineeringGraphStore", "ChangeImpactStore",
+    ):
+        monkeypatch.setattr(main, name, Service)
+    monkeypatch.setattr(main, "ensure_github_indexes", ordinary_index)
+    monkeypatch.setattr(main, "ensure_session_indexes", ordinary_index)
+    monkeypatch.setattr(main, "get_db", Database)
+    monkeypatch.setattr(main, "ensure_user_indexes", last_index)
+
+    await main._ensure_database_indexes()
+    assert calls == ["begin", *(["service"] * 5), "function",
+                     *(["service"] * 5), "function", "service", "service",
+                     "incident", "last", "complete"]
+
+    async def failing_last_index() -> None:
+        raise RuntimeError("synthetic index unavailable")
+
+    monkeypatch.setattr(main, "ensure_user_indexes", failing_last_index)
+    calls.clear()
+    with pytest.raises(RuntimeError):
+        await main._ensure_database_indexes()
+    assert calls[0] == "begin"
+    assert "complete" not in calls
