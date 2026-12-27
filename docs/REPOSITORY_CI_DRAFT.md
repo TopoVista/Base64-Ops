@@ -1,0 +1,13 @@
+# Repository-specific CI draft and review
+
+The private session Code tab already uses the authorized read-only workspace file endpoint. When a complete, non-redacted, unedited GitHub workflow file is selected and an exact full commit SHA plus content SHA-256 are available, **Review separate CI draft for this revision** opens the visual studio with only repository slug, base SHA, existing workflow path and digest as local navigation state. No contents, credentials, new provider calls or write requests are transmitted by that handoff. The snapshot is not a refreshed remote check and is not an authorization token.
+
+Users without a private session can enter the repository slug, full SHA and existing workflow path, acknowledge their authority to use a genuinely redacted local baseline YAML file, select the matching filename (1–64 KB), and calculate its SHA-256 locally. The manual source is explicitly unverified; bytes are not included in the resulting packet. Do not provide secrets, personal data or raw logs. Hashing is not a secret detector or YAML parser.
+
+Choose a guided CI purpose and runtime, review/edit the bounded graph and company standard. The revision review panel previews the exact generated manual-only GitHub Actions YAML. It proposes **one separate file** at `.github/workflows/base64-local-review.yml`; it does not replace the existing workflow. The destination's absence and remote base revision have not been verified, so the user must verify both and use the existing external review/approval process before applying the candidate. No automatic install, workflow dispatch, provider mutation or repository write is performed.
+
+The exported JSON packet includes the pinned baseline metadata, exact candidate bytes and SHA-256, policy and findings, explicit external-review status and optional cost scenario. Acknowledgement is bound locally to current graph, policy, target and estimate; changes invalidate the acknowledgement. The cost scenario uses only supplied minutes per check job and rate per minute, excludes retries/queue/provider billing and is not a usage measurement or billing control.
+
+CI recurrence review independently evaluates a user-defined threshold of unmatched failed attempts in imported summary groups. It is a local rule evaluation only, not a persistent alarm or evidence of a currently failing service. The unsent email draft can be previewed and downloaded; it is never sent automatically.
+
+Test with `cd client && node --experimental-strip-types scripts/check-repo-draft.mjs`. Included in the frontend CI step. Browser-local Web Crypto required for hash generation.

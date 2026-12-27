@@ -58,6 +58,8 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import {Link} from "react-router-dom";
+import {snapshotTarget} from "@/pages/workflow-studio/repo-draft.ts";
 
 // ─── IDE theme context (propagates resolved theme to sub-components) ──────────
 
@@ -1336,6 +1338,7 @@ export function IDEWorkspace({
   const branch = session.branchName ?? session.defaultBranch ?? "main";
   const headSha = data.commandCenter?.repository?.commit_sha;
   const latestCiConclusion = commits[0]?.ci?.conclusion;
+  const target = file?.path===selectedPath?snapshotTarget(session.repoUrl,file):null;
   const visibleDraft = file ? stagedDrafts[file.path] ?? draft : draft;
   const visibleFileIsStaged = Boolean(file && stagedDrafts[file.path] !== undefined);
 
@@ -1413,6 +1416,7 @@ export function IDEWorkspace({
           {ci && ciProposalPending && !deliveryPlan && <RepairProgress ci={ci} />}
           <TabBar tabs={openTabs} active={selectedPath} dirty={changed || visibleFileIsStaged} onActivate={onSelectPath} onClose={closeTab} />
           {selectedPath && <Breadcrumb path={selectedPath} changed={changed || visibleFileIsStaged} sha={file?.headSha} />}
+          {target&&!deliveryPlan&&!changed&&!visibleFileIsStaged&&<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"><span>Selected workflow: read-only snapshot metadata only.</span><Link className="rounded border border-border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted" to="/" state={{draftTarget:target}}>Review separate CI draft for this revision</Link></div>}
 
           {/* Editor area — shrinks when bottom panel is open */}
           <div className={cn("flex min-h-0 flex-col overflow-hidden", bottomPanel ? "flex-[3]" : "flex-1")}>
