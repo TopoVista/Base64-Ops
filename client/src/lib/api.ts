@@ -80,9 +80,17 @@ export const getIncidents = async (): Promise<IncidentsResponse> => {
   return response.data;
 };
 
-export const getIncident = async (incidentId: string): Promise<IncidentRecord> => {
-  const response = await API.get<IncidentRecord>(`/incidents/${encodeURIComponent(incidentId)}`);
-  return response.data;
+export const getIncident = async (incidentId: string, accountId: string, token: string, signal?: AbortSignal): Promise<IncidentRecord> => {
+  // Do not use the mutable Axios token interceptor on this owner-sensitive read.
+  // Both request token and returned owner binding must match the active query.
+  if (!BASE_API_URL || !accountId || !token) throw new Error("Incident account unavailable.");
+  const response = await fetch(BASE_API_URL.replace(/\/$/, "")+`/incidents/${encodeURIComponent(incidentId)}`, {
+    headers: {Authorization: `Bearer ${token}`}, credentials: "omit", signal
+  });
+  if (!response.ok) throw new Error("Incident unavailable.");
+  const data: IncidentRecord & {accountId?: string} = await response.json();
+  if (data.accountId !== accountId || data.id !== incidentId) throw new Error("Incident account changed.");
+  return data;
 };
 
 export const getFlakyTestObservations = async (): Promise<FlakyTestObservation[]> => {

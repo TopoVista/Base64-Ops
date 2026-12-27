@@ -45,6 +45,9 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@clerk/clerk-react";
+import { useClerkApiToken } from "@/components/clerk-token-provider";
+import { IncidentReviewReminder } from "./review-reminder";
 
 const prettify = (value: string) => value.replaceAll("_", " ");
 const shortSha = (sha: string) => sha.slice(0, 12);
@@ -549,14 +552,16 @@ function IncidentInbox() {
 }
 
 function IncidentDetail() {
+  const { userId, isSignedIn, getToken } = useAuth();
+  const { isReady, hasToken } = useClerkApiToken();
   const { incidentId = "" } = useParams();
   const queryClient = useQueryClient();
   const [feedbackDisposition, setFeedbackDisposition] = useState<"helpful" | "incorrect" | "needs_more_evidence">("helpful");
   const [feedbackCorrection, setFeedbackCorrection] = useState("");
   const { data: incident, isPending, isError } = useQuery({
-    queryKey: ["incident", incidentId],
-    queryFn: () => getIncident(incidentId),
-    enabled: Boolean(incidentId),
+    queryKey: ["incident", userId, incidentId],
+    queryFn: async ({signal}) => { const token=await getToken(); if(!userId||!token||signal.aborted)throw Error("Incident account unavailable."); return getIncident(incidentId,userId,token,signal); },
+    enabled: Boolean(incidentId && userId && isSignedIn && isReady && hasToken),
     staleTime: 20_000,
   });
   const exportMutation = useMutation({
@@ -567,13 +572,13 @@ function IncidentDetail() {
       disposition: feedbackDisposition,
       correction: feedbackCorrection,
     }),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(["incident", incidentId], updated);
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["incident", userId, incidentId] });
       void queryClient.invalidateQueries({ queryKey: ["incidents"] });
       setFeedbackCorrection("");
     },
   });
-  if (isPending) return <main className="h-full overflow-y-auto p-8"><Skeleton className="mx-auto h-96 max-w-5xl rounded-xl" /></main>;
+  if (!userId || !isSignedIn || !isReady || !hasToken || isPending) return <main className="h-full overflow-y-auto p-8"><Skeleton className="mx-auto h-96 max-w-5xl rounded-xl" /></main>;
   if (isError || !incident) return <main className="h-full overflow-y-auto p-8"><div className="mx-auto max-w-5xl rounded-xl border border-destructive/40 bg-destructive/5 p-6"><AlertCircle className="size-5 text-destructive" /><h1 className="mt-3 font-semibold">Incident unavailable</h1><p className="mt-2 text-sm text-muted-foreground">It may have expired or you may not have access to it.</p><Button asChild variant="outline" className="mt-4"><Link to="/incidents"><ArrowLeft className="mr-2 size-4" />Back to inbox</Link></Button></div></main>;
   return (
     <main className="review-console review-detail h-full overflow-y-auto bg-background">
@@ -611,6 +616,7 @@ function IncidentDetail() {
           <Textarea className="mt-3 min-h-20" value={feedbackCorrection} maxLength={2000} onChange={(event) => setFeedbackCorrection(event.target.value)} placeholder={feedbackDisposition === "incorrect" ? "What evidence or conclusion appears incorrect?" : "Optional note for a later review"} aria-label="Incident feedback note" />
           <div className="mt-3 flex flex-wrap items-center gap-3"><Button size="sm" type="button" onClick={() => feedbackMutation.mutate()} disabled={feedbackMutation.isPending || (feedbackDisposition === "incorrect" && feedbackCorrection.trim().length < 3)}>{feedbackMutation.isPending ? "Saving…" : "Save feedback"}</Button>{feedbackMutation.isError ? <span className="text-sm text-destructive">Feedback could not be saved. Please retry.</span> : null}{incident.feedback ? <span className="text-xs text-muted-foreground">Last feedback: {prettify(incident.feedback.disposition)} {incident.feedback.updatedAt ? `· ${dateTime(incident.feedback.updatedAt)}` : ""}</span> : null}</div>
         </section>
+        {isSignedIn && isReady && hasToken && userId && <IncidentReviewReminder key={userId+":"+incident.id+":"+incident.updatedAt+":"+incident.headSha} incident={incident} accountId={userId} getToken={getToken}/>}
         <section className="review-evidence-section"><h2 className="font-semibold">Next safe action</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{incident.diagnosis?.recommended_next_action ?? "Open the related repository session to review the exact evidence and, if supported, create a constrained proposal."} An incident never authorizes a repository mutation by itself.</p><Button asChild className="mt-4" variant="outline"><Link to="/new">Open Base64 Ops <ExternalLink className="ml-2 size-4" /></Link></Button></section>
       </div>
     </main>
