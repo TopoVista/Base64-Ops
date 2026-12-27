@@ -146,3 +146,24 @@ def test_private_incident_read_exposes_only_own_account_binding(fixture):
     assert result.status_code == 200
     assert result.json()["accountId"] == "clerk_a"
     assert "userId" not in result.json()
+
+
+def test_google_preview_never_authorizes_or_delivers_and_requires_owned_fresh_plan(fixture, monkeypatch):
+    app, client, coll = fixture
+    monkeypatch.setenv("BASE64_GOOGLE_CALENDAR_ENABLED", "true")
+    monkeypatch.setenv("BASE64_GOOGLE_CALENDAR_CLIENT_ID", "synthetic")
+    request = {**PAYLOAD, "approved_plan_hash": "a" * 64}
+    assert client.post(PATH + "google-preview", json=request).status_code == 401
+    app.dependency_overrides[get_current_user] = lambda: OTHER
+    assert client.post(PATH + "google-preview", json=request).status_code == 404
+    app.dependency_overrides[get_current_user] = lambda: OWNER
+    assert client.post(PATH + "google-preview", json=request).status_code == 409
+    plan = client.post(PATH + "draft", json=PAYLOAD).json()
+    approved = {**PAYLOAD, "approved_plan_hash": plan["planHash"]}
+    result = client.post(PATH + "google-preview", json=approved).json()
+    assert result["externalWrites"] is False and result["authorizationAvailable"] is False
+    assert result["providerReceipt"] is None
+    assert result["eventPreview"]["attendees"] == []
+    assert client.post(PATH + "google-preview", json=approved).json() == result
+    coll.doc["diagnosisSummary"] = "changed"
+    assert client.post(PATH + "google-preview", json=approved).status_code == 409
