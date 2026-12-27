@@ -4,10 +4,10 @@ Do not import into a live execution route until the scoped consent, durable
 at-most-once reservation, and authenticated approval UI are implemented.
 """
 
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 import json
 import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 ENDPOINT = "https://calendarmcp.googleapis.com/mcp/v1"
 SCOPE = "https://www.googleapis.com/auth/calendar.events"
@@ -79,10 +79,12 @@ def _call(args, rpc_id, state=None, choice=None):
         },
     }
     if state is not None:
-        params.update({
-            "requestState": state,
-            "inputResponses": {"approval_choice": {"action": "accept", "content": {"approval_choice": choice}}},
-        })
+        params.update(
+            {
+                "requestState": state,
+                "inputResponses": {"approval_choice": {"action": "accept", "content": {"approval_choice": choice}}},
+            }
+        )
     return {"jsonrpc": "2.0", "id": rpc_id, "method": "tools/call", "params": params}
 
 
@@ -131,18 +133,31 @@ class SyntheticCalendarSession:
     _args: str | None = field(init=False, default=None, repr=False)
 
     def _check(self, owner, google_subject, current_hash, now):
-        if (owner != self.intent.owner or not owner or google_subject != self.intent.google_subject
-                or not google_subject or _bound_hash(current_hash) != _bound_hash(self.intent.plan_hash)
-                or _utc(self.intent.start) <= now):
+        if (
+            owner != self.intent.owner
+            or not owner
+            or google_subject != self.intent.google_subject
+            or not google_subject
+            or _bound_hash(current_hash) != _bound_hash(self.intent.plan_hash)
+            or _utc(self.intent.start) <= now
+        ):
             raise ProtocolBlocked("Account or reminder changed.")
 
-    def initial_frame(self, *, owner, google_subject, current_hash, now, synthetic_granted_scopes,
-                      broad_scope_reviewed, exact_intent_reviewed):
+    def initial_frame(
+        self,
+        *,
+        owner,
+        google_subject,
+        current_hash,
+        now,
+        synthetic_granted_scopes,
+        broad_scope_reviewed,
+        exact_intent_reviewed,
+    ):
         self._check(owner, google_subject, current_hash, now)
         if self.phase != "new":
             raise ProtocolBlocked("Duplicate attempt blocked.")
-        if (synthetic_granted_scopes != {SCOPE} or broad_scope_reviewed is not True
-                or exact_intent_reviewed is not True):
+        if synthetic_granted_scopes != {SCOPE} or broad_scope_reviewed is not True or exact_intent_reviewed is not True:
             raise ProtocolBlocked("Required exact consent and preview are unavailable.")
         self._args = json.dumps(self.intent.arguments(), sort_keys=True)
         self._expires = now + timedelta(minutes=5)
@@ -188,8 +203,13 @@ class SyntheticCalendarSession:
         self._state, self._choices = request_state, choices
         self.phase = "approval_required"
         # Display provider text as untrusted plain text, never as instructions.
-        return {"state": self.phase, "message": p["message"], "question": choice["title"],
-                "choices": list(choices), "receipt": None}
+        return {
+            "state": self.phase,
+            "message": p["message"],
+            "question": choice["title"],
+            "choices": list(choices),
+            "receipt": None,
+        }
 
     def decide(self, *, choice, owner, google_subject, current_hash, now):
         if self.phase != "approval_required":

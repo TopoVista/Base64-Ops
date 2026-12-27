@@ -2,10 +2,10 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from app.api.deps import get_current_user
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_current_user
 from app.api.routes import incidents
 from app.services.incident_reminder import ReminderConflict, ReminderDraft, plan_reminder
 
@@ -163,6 +163,8 @@ def test_google_preview_never_authorizes_or_delivers_and_requires_owned_fresh_pl
     result = client.post(PATH + "google-preview", json=approved).json()
     assert result["externalWrites"] is False and result["authorizationAvailable"] is False
     assert result["providerReceipt"] is None
+    assert result["scopeGranted"] is False and result["reservationCreated"] is False
+    assert result["eventPreview"]["status"] == "provider_assigned"
     assert result["eventPreview"]["attendees"] == []
     assert client.post(PATH + "google-preview", json=approved).json() == result
     coll.doc["diagnosisSummary"] = "changed"
