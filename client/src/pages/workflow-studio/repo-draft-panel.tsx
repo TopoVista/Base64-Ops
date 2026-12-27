@@ -1,4 +1,4 @@
-import {useState,useRef} from "react";
+import {useState,useRef,useEffect} from "react";
 import {ArrowDownToLine,GitBranch,ChevronDown} from "lucide-react";
 import {DRAFT_PATH,manualTarget,draftPacket,parseTarget,plannedBudget,type Target,type BudgetInput} from "./repo-draft.ts";
 import type {Workflow} from "./model.ts";
@@ -9,7 +9,8 @@ export function RepoDraftPanel({initial,workflow,standard,blocked,onDownload}:{i
  const [target,setTarget]=useState<Target|null>(seed),[open,setOpen]=useState(()=>!!seed()),[repo,setRepo]=useState(()=>seed()?.repo??""),[sha,setSha]=useState(()=>seed()?.baseSha??""),[baseline,setBaseline]=useState(()=>seed()?.baselinePath??"");
  const [inputAllowed,setInputAllowed]=useState(false),[ackKey,setAckKey]=useState(""),[error,setError]=useState(""),[estimate,setEstimate]=useState(false),[minutes,setMinutes]=useState(""),[rate,setRate]=useState(""),[currency,setCurrency]=useState<"USD"|"INR">("USD");
  const [inventory,setInventory]=useState<Inventory|{invalid:true}|undefined>(undefined),[inventoryAllowed,setInventoryAllowed]=useState(false),[inventoryError,setInventoryError]=useState("");
- const generation=useRef(0);const [busy,setBusy]=useState(false);
+ const generation=useRef(0);const mounted=useRef(true);const [busy,setBusy]=useState(false);
+ useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;generation.current++}},[])
  const invalidate=()=>{generation.current++;setTarget(null);setInventory(undefined);setInventoryError("");setAckKey("");setError("")};
 
  const budget:BudgetInput|undefined=estimate&&minutes.trim()&&rate.trim()?{minutesPerJob:Number(minutes),ratePerMinute:Number(rate),currency}:undefined;
@@ -35,7 +36,7 @@ export function RepoDraftPanel({initial,workflow,standard,blocked,onDownload}:{i
  {estimate&&<div className="ws-repo-budget"><label>Minutes per check job<input type="number" aria-label="Estimated minutes per check job" value={minutes} onChange={e=>{setMinutes(e.target.value);setAckKey("")}} min="0.01" max="60" step="any"/></label><label>Rate per minute<input type="number" aria-label="Estimated rate per minute" value={rate} onChange={e=>{setRate(e.target.value);setAckKey("")}} min="0" max="100" step="any"/></label><label>Currency<select value={currency} aria-label="Estimate currency" onChange={e=>{setCurrency(e.target.value as "USD"|"INR");setAckKey("")}}><option>USD</option><option>INR</option></select></label><p>{budgetText}. Excludes retries and actual provider billing.</p></div>}
  {target&&!blocked&&<details className="ws-candidate-preview"><summary>Preview exact candidate YAML</summary><pre className="ws-yaml">{compileStandardDraft(workflow,standard,true)}</pre></details>}
  <label className="ws-confirm"><input type="checkbox" checked={ack} onChange={e=>setAckKey(e.target.checked?binding:"")}/> I will verify the base revision and that the proposed file does not already exist, review the exact candidate, and apply it separately only if authorized.</label>
- <button className="ws-button ws-primary" disabled={!allow||busy||(estimate&&!budget)} onClick={async()=>{if(!target||!allow)return;setBusy(true);setError("");try{const packet=await draftPacket(workflow,standard,target,ack,budget,inventory);if(latestBinding.current!==binding)throw Error("Draft changed during hashing. Review it again.");onDownload(JSON.stringify(packet,null,2))}catch(e){setError(e instanceof Error?e.message:"Unable to prepare review packet.")}finally{setBusy(false)}}}><ArrowDownToLine size={15}/> {busy?"Preparing hash…":"Download revision-bound draft"}</button>
+ <button className="ws-button ws-primary" disabled={!allow||busy||(estimate&&!budget)} onClick={async()=>{if(!target||!allow)return;setBusy(true);setError("");try{const packet=await draftPacket(workflow,standard,target,ack,budget,inventory);if(!mounted.current)return;if(latestBinding.current!==binding)throw Error("Draft changed during hashing. Review it again.");onDownload(JSON.stringify(packet,null,2))}catch(e){if(mounted.current)setError(e instanceof Error?e.message:"Unable to prepare review packet.")}finally{if(mounted.current)setBusy(false)}}}><ArrowDownToLine size={15}/> {busy?"Preparing hash…":"Download revision-bound draft"}</button>
  {blocked&&<p className="ws-error" role="status">Resolve the workflow and company standard before export.</p>}{error&&<p className="ws-error" role="alert">{error}</p>}
  </div>}
  </section>;
