@@ -119,3 +119,13 @@ export const SYNTHETIC:DataSet={schemaVersion:1,records:[
  row("catalog","","K300",2,"success","","2026-01-08T09:05:00Z"),
  row("catalog","","K301",1,"failed","network","2026-01-09T14:00:00Z","build")
 ]};
+
+/** Local evaluation of an explicit maintenance rule against the imported data.
+ * Missing evidence does not establish that a service is currently failing. */
+export function alertReview(dataset:DataSet,threshold:number,source:"synthetic"|"manual-import"){
+ if(!Number.isInteger(threshold)||threshold<1||threshold>100)throw Error("Use an unmatched-failure threshold from 1–100.");
+ const matches=review(dataset).filter(g=>g.unknown>=threshold).map(g=>({service:g.service,owner:g.owner,workflow:g.workflow,job:g.job,category:g.category,unknown:g.unknown,affectedRuns:g.affectedRuns}));
+ const subject="CI review: failure attempts missing a matched success";
+ const body=["Local CI review ("+source+")",`Rule: at least ${threshold} failed attempt(s) without a matched success in an imported group.`,`${matches.length} group(s) match. No live provider monitoring or ongoing alarm is configured.`,"",...matches.map(g=>`${g.service} / ${g.workflow} / ${g.job} / ${g.category}: ${g.unknown} unmatched failed attempts; owner ${g.owner}.`),"","Please verify these source summaries and investigate where appropriate. Missing evidence is not proof a service is still failing."].join("\n");
+ return {schemaVersion:1,threshold,source,matches,subject,body,liveMonitoring:false,emailSent:false};
+}
