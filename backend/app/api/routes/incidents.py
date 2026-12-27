@@ -28,6 +28,7 @@ from app.services.incident_export_service import (
     incident_evidence_ids,
     incident_export_markdown,
 )
+from app.services.incident_calendar_review import preview_calendar_handoff
 from app.services.incident_reminder import (
     ReminderConflict,
     ReminderDraft,
@@ -514,6 +515,17 @@ async def export_review_reminder(
         "ics": render_calendar(plan),
         "externalWrites": False,
     }
+
+
+@router.post("/{incident_id}/review-reminder/google-preview")
+async def preview_google_review_reminder(
+    incident_id: str, payload: ReminderExport, user: dict = Depends(get_current_user)
+) -> dict:
+    """Review an exact locally generated intent without contacting Google."""
+    plan = await _review_reminder_plan(incident_id, payload, user)
+    if plan["planHash"] != payload.approved_plan_hash:
+        raise HTTPException(status_code=409, detail="Incident or reminder changed; prepare a new preview.")
+    return preview_calendar_handoff(plan)
 
 
 @router.put("/{incident_id}/feedback")
