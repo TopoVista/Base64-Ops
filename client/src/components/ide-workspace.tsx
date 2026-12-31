@@ -59,7 +59,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import {Link} from "react-router-dom";
-import {snapshotTarget} from "@/pages/workflow-studio/repo-draft.ts";
+import {snapshotTarget,hashBytes} from "@/pages/workflow-studio/repo-draft.ts";
 
 // ─── IDE theme context (propagates resolved theme to sub-components) ──────────
 
@@ -1416,7 +1416,7 @@ export function IDEWorkspace({
           {ci && ciProposalPending && !deliveryPlan && <RepairProgress ci={ci} />}
           <TabBar tabs={openTabs} active={selectedPath} dirty={changed || visibleFileIsStaged} onActivate={onSelectPath} onClose={closeTab} />
           {selectedPath && <Breadcrumb path={selectedPath} changed={changed || visibleFileIsStaged} sha={file?.headSha} />}
-          {target&&!deliveryPlan&&!changed&&!visibleFileIsStaged&&<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"><span>Selected workflow: read-only snapshot metadata only.</span><Link className="rounded border border-border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted" to="/" state={{draftTarget:target}}>Review separate CI draft for this revision</Link></div>}
+          {target&&!deliveryPlan&&!changed&&!visibleFileIsStaged&&<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"><span>Selected workflow: authorized workspace snapshot.</span><button className="rounded border border-border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted" onClick={async()=>{if(!file)return;try{const bytes=new TextEncoder().encode(file.content);if(bytes.length>65536||await hashBytes(bytes)!==target.baselineHash)throw Error("Snapshot hash or size mismatch.");const url=URL.createObjectURL(new Blob([bytes],{type:"text/yaml"}));const a=document.createElement("a");a.href=url;a.download=target.baselinePath.split("/").at(-1)!;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch{toast.error("Exact workspace snapshot download withheld.");}}}>Download workflow snapshot</button><Link className="rounded border border-border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted" to="/source-graph" state={{graphTarget:target}}>Open source graph</Link><Link className="rounded border border-border bg-background px-3 py-1.5 font-semibold text-foreground hover:bg-muted" to="/" state={{draftTarget:target}}>Review separate CI draft for this revision</Link></div>}
 
           {/* Editor area — shrinks when bottom panel is open */}
           <div className={cn("flex min-h-0 flex-col overflow-hidden", bottomPanel ? "flex-[3]" : "flex-1")}>
