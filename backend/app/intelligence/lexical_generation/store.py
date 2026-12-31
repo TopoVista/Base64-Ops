@@ -87,6 +87,14 @@ class LexicalGenerationStore:
         state = row["state"]
         if state not in {"reserved", "staging", "ready", "empty"}:
             raise GenerationIntegrityError("Unknown manifest state")
+        requested_revision = row.get("requestedRevision")
+        if requested_revision is not None:
+            try:
+                validate_revision(requested_revision)
+                if row.get("revision") != requested_revision:
+                    raise ValueError("Request and receipt revisions differ")
+            except (ValueError, TypeError) as exc:
+                raise GenerationIntegrityError("Invalid request revision binding") from exc
         proof = None
         if state in {"ready", "empty"}:
             try:
@@ -107,19 +115,27 @@ class LexicalGenerationStore:
             truncated=row.get("truncated") if proof is not None else None,
         )
 
-    async def _existing(self, scope: GenerationScope, request_id: str) -> Reservation | None:
+    async def _existing(
+        self, scope: GenerationScope, request_id: str, requested_revision: str | None
+    ) -> Reservation | None:
         row = await self._manifests.find_one({"userId": scope.user_id, "requestId": request_id})
         if row is None:
             return None
         if any(row.get(key) != value for key, value in scope.fields().items()):
             raise GenerationConflict("Request ID is already bound to a different scope")
+        if row.get("requestedRevision") != requested_revision:
+            raise GenerationConflict("Request ID is already bound to a different revision contract")
         # A duplicate can read the receipt but can never recover the write permit.
         return Reservation(self._receipt(row), None)
 
-    async def reserve(self, scope: GenerationScope, request_id: str) -> Reservation:
+    async def reserve(
+        self, scope: GenerationScope, request_id: str, *, requested_revision: str | None = None
+    ) -> Reservation:
         self._require_ready()
         validate_request_id(request_id)
-        existing = await self._existing(scope, request_id)
+        if requested_revision is not None:
+            validate_revision(requested_revision)
+        existing = await self._existing(scope, request_id, requested_revision)
         if existing is not None:
             return existing
         # Unique slots bound retained generations per session, including incomplete
@@ -142,16 +158,22 @@ class LexicalGenerationStore:
             "writerToken": token,
             "createdAt": now,
             "updatedAt": now,
+            **(
+                {"requestedRevision": requested_revision, "revision": requested_revision}
+                if requested_revision is not None else {}
+            ),
         }
         try:
             await self._manifests.insert_one(document)
         except DuplicateKeyError:
             # Unique request/slot/active constraints arbitrate simultaneous writers.
-            existing = await self._existing(scope, request_id)
+            existing = await self._existing(scope, request_id, requested_revision)
             if existing is not None:
                 return existing
             raise GenerationConflict("Another generation is active or reserved this slot") from None
-        return Reservation(self._receipt(document), WriterPermit(scope, request_id, generation_id, token))
+        return Reservation(
+            self._receipt(document), WriterPermit(scope, request_id, generation_id, token, requested_revision)
+        )
 
     async def get_receipt(self, scope: GenerationScope, request_id: str) -> GenerationReceipt | None:
         """Read exact metadata only; never list latest, retry, reclaim, or expose permits."""
@@ -199,6 +221,8 @@ class LexicalGenerationStore:
     ) -> GenerationReceipt:
         self._require_ready()
         validate_revision(revision)
+        if permit.requested_revision is not None and permit.requested_revision != revision:
+            raise GenerationConflict("Writer revision differs from the reserved request")
         if type(truncated) is not bool:
             raise ValueError("Truncation must be explicit")
         # Freeze and validate before reserving the one staging transition.
@@ -210,6 +234,7 @@ class LexicalGenerationStore:
             **self._identity(permit.scope, permit.request_id),
             "generationId": permit.generation_id,
             "writerToken": permit.token,
+            "requestedRevision": permit.requested_revision,
             "active": True,
         }
         now = utc_now()
@@ -221,7 +246,7 @@ class LexicalGenerationStore:
             "truncated": truncated,
         }
         prior = await self._manifests.find_one_and_update(
-            {**identity, "state": "reserved"},
+            {**identity, "state": "reserved", "revision": permit.requested_revision},
             {"$set": {**pinned, "state": "staging", "updatedAt": now}},
             return_document=ReturnDocument.AFTER,
         )

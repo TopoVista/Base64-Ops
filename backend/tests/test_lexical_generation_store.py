@@ -19,6 +19,7 @@ from app.intelligence.lexical_generation.models import (
     LexicalChunk,
     corpus_proof,
 )
+from app.intelligence.lexical_generation.prepared_operation import publish_prepared_generation
 from app.intelligence.lexical_generation.store import LexicalGenerationStore
 
 SCOPE = GenerationScope("owner", "session", "repo", "main")
@@ -331,3 +332,130 @@ async def test_concurrent_reader_sees_only_published_exact_generation():
     assert ready.state == "ready"
     assert await store.read_complete(SCOPE, ready.request_id) == CHUNKS
     assert await store.read_complete(SCOPE, prior.request_id) == CHUNKS
+
+
+async def test_bound_reservation_has_revision_before_staging():
+    db, store = await setup()
+    key = str(uuid4())
+    reserved = await store.reserve(SCOPE, key, requested_revision=REV)
+    assert reserved.receipt.revision == REV
+    assert reserved.receipt.state == "reserved"
+    assert reserved.permit.requested_revision == REV
+    assert (await store.get_receipt(SCOPE, key)).revision == REV
+    for wrong in ("b" * 40, None):
+        with pytest.raises(GenerationConflict, match="revision"):
+            await store.reserve(SCOPE, key, requested_revision=wrong)
+    with pytest.raises(GenerationConflict, match="revision"):
+        await store.stage_and_publish(reserved.permit, "b" * 40, CHUNKS, truncated=False)
+    with pytest.raises(GenerationConflict):
+        await store.stage_and_publish(
+            replace(reserved.permit, requested_revision=None), REV, CHUNKS, truncated=False
+        )
+    assert db.chunks.rows == []
+    assert (await store.get_receipt(SCOPE, key)).state == "reserved"
+    duplicate = await store.reserve(SCOPE, key, requested_revision=REV)
+    assert duplicate.permit is None
+    assert duplicate.receipt == reserved.receipt
+
+
+async def test_legacy_unbound_receipt_cannot_be_rebound():
+    db, store = await setup()
+    key = str(uuid4())
+    old = await store.reserve(SCOPE, key)
+    with pytest.raises(GenerationConflict, match="revision"):
+        await publish_prepared_generation(store, SCOPE, key, REV, CHUNKS, truncated=False)
+    assert len(db.manifests.rows) == 1
+    assert old.receipt.revision is None
+    assert db.chunks.rows == []
+
+
+async def test_prepared_duplicate_returns_exact_receipt_no_write():
+    db, store = await setup()
+    key = str(uuid4())
+    first, second = await asyncio.gather(
+        publish_prepared_generation(store, SCOPE, key, REV, CHUNKS, truncated=False),
+        publish_prepared_generation(store, SCOPE, key, REV, CHUNKS, truncated=False),
+    )
+    assert first.generation_id == second.generation_id
+    ready = await store.get_receipt(SCOPE, key)
+    assert ready.state == "ready"
+    assert ready.revision == REV
+    assert ready.proof == corpus_proof(CHUNKS)
+    assert len(db.manifests.rows) == 1
+    assert len(db.chunks.rows) == len(CHUNKS)
+    assert await publish_prepared_generation(store, SCOPE, key, REV, CHUNKS, truncated=False) == ready
+    with pytest.raises(GenerationConflict, match="corpus"):
+        await publish_prepared_generation(store, SCOPE, key, REV, CHUNKS[:1], truncated=False)
+    with pytest.raises(GenerationConflict, match="corpus"):
+        await publish_prepared_generation(store, SCOPE, key, REV, CHUNKS, truncated=True)
+    assert len(db.chunks.rows) == len(CHUNKS)
+
+
+async def test_competing_bound_revisions_cannot_acquire_permits():
+    db, store = await setup()
+    key = str(uuid4())
+    results = await asyncio.gather(
+        store.reserve(SCOPE, key, requested_revision=REV),
+        store.reserve(SCOPE, key, requested_revision="b" * 40),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(result, GenerationConflict) for result in results) == 1
+    assert sum(getattr(result, "permit", None) is not None for result in results) == 1
+    assert len(db.manifests.rows) == 1
+    assert db.chunks.rows == []
+
+
+async def test_prepared_partial_and_lost_response_never_replay():
+    db, store = await setup()
+    prior = await publish_prepared_generation(store, SCOPE, str(uuid4()), REV, CHUNKS, truncated=False)
+    key = str(uuid4())
+    revision = "b" * 40
+    db.chunks.interrupt_insert = True
+    with pytest.raises(OSError):
+        await publish_prepared_generation(store, SCOPE, key, revision, CHUNKS, truncated=False)
+    assert len(db.chunks.rows) == len(CHUNKS) + 1
+    db.chunks.interrupt_insert = False
+    receipt = await publish_prepared_generation(store, SCOPE, key, revision, CHUNKS, truncated=False)
+    assert receipt.state == "staging" and receipt.revision == revision
+    assert await store.read_complete(SCOPE, key) is None
+    assert await store.read_complete(SCOPE, prior.request_id) == CHUNKS
+    assert len(db.chunks.rows) == len(CHUNKS) + 1
+    other = replace(SCOPE, user_id="other")
+    key = str(uuid4())
+    db.manifests.lose_publish_response = True
+    with pytest.raises(OSError):
+        await publish_prepared_generation(store, other, key, revision, CHUNKS, truncated=True)
+    db.manifests.lose_publish_response = False
+    ready = await store.get_receipt(other, key)
+    assert ready.state == "ready" and ready.revision == revision
+    assert ready.truncated is True
+    assert await store.get_receipt(SCOPE, key) is None
+    count = len(db.chunks.rows)
+    assert await publish_prepared_generation(store, other, key, revision, CHUNKS, truncated=True) == ready
+    assert len(db.chunks.rows) == count
+
+
+async def test_prepared_invalid_data_does_not_reserve():
+    db, store = await setup()
+    for revision, chunks, truncated in (
+        ("abc", CHUNKS, False),
+        (REV, CHUNKS, None),
+        (REV, (CHUNKS[0],) * (MAX_CHUNKS + 1), False),
+        (REV, ("invalid",), False),
+    ):
+        with pytest.raises(ValueError):
+            await publish_prepared_generation(store, SCOPE, str(uuid4()), revision, chunks, truncated=truncated)
+    assert db.manifests.rows == []
+    assert db.chunks.rows == []
+
+
+async def test_prepared_empty_distinct_from_missing_and_corrupt_marker():
+    db, store = await setup()
+    key = str(uuid4())
+    empty = await publish_prepared_generation(store, SCOPE, key, REV, (), truncated=False)
+    assert empty.state == "empty"
+    assert await store.read_complete(SCOPE, key) == ()
+    assert await store.read_complete(SCOPE, str(uuid4())) is None
+    db.manifests.rows[0]["revision"] = "b" * 40
+    with pytest.raises(GenerationIntegrityError, match="revision binding"):
+        await store.get_receipt(SCOPE, key)
