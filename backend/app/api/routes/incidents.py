@@ -36,8 +36,10 @@ from app.services.incident_reminder import (
     render_calendar,
 )
 from app.services.incident_service import GitHubWebhookService
+from app.services.model_routing_service import ModelRoutingService
 from app.services.organization_incident_graph_service import OrganizationIncidentGraphService
 from app.services.prevention_rule_service import PreventionRuleService
+from app.services.recovery_brief_service import build_recovery_brief
 from app.services.recovery_service import (
     RecoveryDecisionRequest,
     append_decision,
@@ -547,6 +549,9 @@ async def recovery_detail(incident_id: str, response: Response, user: dict = Dep
         "recovery": decision_view_with_head(incident, head),
         "headObservation": head,
         "evidence": export["evidence"],
+        "brief": build_recovery_brief(incident, export, head, model_available=ModelRoutingService().resolve(
+            ModelRoutingService.classify_repository(session)
+        ).available),
         "sessionSlug": session.get("slugId"),
         "authorizationCheckedAt": utc_now(),
     }

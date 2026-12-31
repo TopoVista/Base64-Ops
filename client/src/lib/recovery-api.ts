@@ -19,8 +19,13 @@ export type RecoveryFeed = {
   accountId: string; repositories: { id: string; name: string; intakeEnabled: boolean }[];
   incidents: RecoveryIncident[]; authorizationCheckedAt: string; limit: number; authorizedRepositoryUrls: string[];
 };
+export type RecoveryBrief = {
+  schemaVersion:"recovery-brief-v1"; mode:"review"|"monitor"|"collect"; snapshot:string; source:"deterministic";
+  modelAvailable:boolean; modelInvoked:false; stages:{label:string;state:"supported"|"incomplete"|"missing"|"unverified";detail:string;evidenceIds:string[]}[];
+  checks:string[];verification:string[];assistantQuestion:string|null;evidenceIds:string[];
+};
 export type RecoveryDetail = {
-  accountId: string; incident: IncidentRecord & {workflowRunAttempt?:number|null; evidenceRunAttempt?:number|null; failedJobIds?:number[]}; recovery: RecoveryView; evidence: RecoveryEvidence[];
+  accountId: string; incident: IncidentRecord & {workflowRunAttempt?:number|null; evidenceRunAttempt?:number|null; failedJobIds?:number[]}; recovery: RecoveryView; evidence: RecoveryEvidence[]; brief?: RecoveryBrief;
   sessionSlug?: string; authorizationCheckedAt: string; headObservation: {branch:string;sha?:string|null;comparison:"matched"|"moved"|"unknown";checkedAt:string};
 };
 export class RecoveryApiError extends Error {

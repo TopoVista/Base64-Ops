@@ -19,6 +19,7 @@ from app.services.github_service import (
     resolve_authorized_repository,
 )
 from app.services.incident_export_service import build_incident_export, incident_evidence_ids
+from app.services.recovery_brief_service import build_recovery_brief
 from app.services.redaction_service import RedactionService
 from app.utils.datetime import utc_now
 
@@ -275,6 +276,18 @@ def handoff_markdown(incident: dict, export: dict, head: dict | None = None) -> 
         literal("Snapshot", "Stale; refresh" if view["decisionStale"] else "Matches recorded evidence")
     else:
         literal("Disposition", "Not reviewed")
+    if head:
+        brief = build_recovery_brief(incident, export, head)
+        lines.extend(["## Deterministic recovery brief", "", "No model was invoked. Review only.", ""])
+        literal("Review mode", brief["mode"])
+        literal("Evidence snapshot", brief["snapshot"])
+        for stage in brief["stages"]:
+            stage_ids = ", ".join(stage["evidenceIds"]) or "None"
+            literal(stage["label"], f'{stage["state"]}: {stage["detail"]}; IDs: {stage_ids}')
+        for check in brief["checks"]:
+            literal("Next evidence check", check)
+        for check in brief["verification"]:
+            literal("Independent verification", check)
     lines.extend(["## Bounded evidence", ""])
     for record in export.get("evidence", []):
         literal("Evidence ID", record.get("id"))

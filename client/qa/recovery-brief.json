@@ -1,0 +1,115 @@
+{
+  "qa-current": {
+    "schemaVersion": "recovery-brief-v1",
+    "mode": "review",
+    "snapshot": "234e5542b7726fbc9af32bb0baa71fd20927f384292b119020a55341dbf70036",
+    "source": "deterministic",
+    "modelAvailable": false,
+    "modelInvoked": false,
+    "stages": [
+      {
+        "label": "Exact failed attempt",
+        "state": "supported",
+        "detail": "Signed event attempt, retained attempt, failed SHA and job identity match.",
+        "evidenceIds": [
+          "qa-e01"
+        ]
+      },
+      {
+        "label": "Recorded classification",
+        "state": "supported",
+        "detail": "Observed categories: configuration failure",
+        "evidenceIds": [
+          "qa-e01"
+        ]
+      },
+      {
+        "label": "Current applicability",
+        "state": "supported",
+        "detail": "Current condition recorded.",
+        "evidenceIds": [
+          "qa-e01",
+          "qa-e02"
+        ]
+      },
+      {
+        "label": "Evidence review gate",
+        "state": "supported",
+        "detail": "Exact identity and retained citations are available for human review; no causal proof or recovery established.",
+        "evidenceIds": [
+          "qa-e01",
+          "qa-e02"
+        ]
+      }
+    ],
+    "checks": [
+      "Inspect the recorded workflow inputs and configuration at both revisions; distinguish an observed difference from causation."
+    ],
+    "verification": [
+      "Record the exact candidate revision and relevant independent CI result if a separate reviewed change is later made.",
+      "Keep draft, delivery, verification and observed recovery separate; a later success alone does not establish causation."
+    ],
+    "assistantQuestion": "Read-only evidence review for failed CI run 824, attempt 2, jobs 17. Failed revision 3a1bc90000000000000000000000000000000000; observed revision 3a1bc90000000000000000000000000000000000. Evidence IDs: qa-e01, qa-e02. Use only authorized evidence for these revisions. Distinguish observation, hypothesis, missing evidence and an independent verification checklist. If the cited IDs or exact revisions cannot be retrieved, say so and stop. Do not execute commands, create a patch, change permissions, rerun CI, or take repository action.",
+    "evidenceIds": [
+      "qa-e01",
+      "qa-e02"
+    ]
+  },
+  "qa-historical": {
+    "schemaVersion": "recovery-brief-v1",
+    "mode": "monitor",
+    "snapshot": "eb83b19f51ed1d7cbecbde45ea4ee6f60e3d5c45a64c31cd9ed2a0c9de9c07f8",
+    "source": "deterministic",
+    "modelAvailable": false,
+    "modelInvoked": false,
+    "stages": [
+      {
+        "label": "Exact failed attempt",
+        "state": "supported",
+        "detail": "Signed event attempt, retained attempt, failed SHA and job identity match.",
+        "evidenceIds": [
+          "qa-e01"
+        ]
+      },
+      {
+        "label": "Recorded classification",
+        "state": "supported",
+        "detail": "Observed categories: configuration failure",
+        "evidenceIds": [
+          "qa-e01"
+        ]
+      },
+      {
+        "label": "Current applicability",
+        "state": "supported",
+        "detail": "Historical correction recorded; not verified recovery.",
+        "evidenceIds": [
+          "qa-e01",
+          "qa-e02"
+        ]
+      },
+      {
+        "label": "Evidence review gate",
+        "state": "supported",
+        "detail": "Exact identity and retained citations are available for human review; no causal proof or recovery established.",
+        "evidenceIds": [
+          "qa-e01",
+          "qa-e02"
+        ]
+      }
+    ],
+    "checks": [
+      "Inspect the recorded workflow inputs and configuration at both revisions; distinguish an observed difference from causation.",
+      "Monitor an independently observed relevant result; do not propose a new repair from historical correction alone."
+    ],
+    "verification": [
+      "Record the exact candidate revision and relevant independent CI result if a separate reviewed change is later made.",
+      "Keep draft, delivery, verification and observed recovery separate; a later success alone does not establish causation."
+    ],
+    "assistantQuestion": null,
+    "evidenceIds": [
+      "qa-e01",
+      "qa-e02"
+    ]
+  }
+}
