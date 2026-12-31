@@ -666,7 +666,7 @@ function Knowledge({
     onSuccess: (result) => {
       if (result.status === "queued")
         toast.success(
-          "Repository indexing was queued and will continue in the background.",
+          "Lexical-only indexing queued (no external embeddings during reindex).",
         );
       else if (result.success)
         toast.success(
@@ -688,7 +688,7 @@ function Knowledge({
     <>
       <PageTitle
         title="Knowledge"
-        description="Repository retrieval, runbooks, and citations available to evidence-first investigations."
+        description="Repository retrieval, runbooks, and citations. Reindexing uses lexical search only, without external embeddings."
         actions={
           <button
             onClick={() => mutation.mutate()}
@@ -698,7 +698,7 @@ function Knowledge({
             <RefreshCw
               className={cn("size-4", mutation.isPending && "animate-spin")}
             />
-            {mutation.isPending ? "Indexing…" : "Reindex repository"}
+            {mutation.isPending ? "Indexing…" : "Reindex repository (lexical)"}
           </button>
         }
       />

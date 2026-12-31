@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, StrictBool, model_validator
 
 
 class ChatMessage(BaseModel):
@@ -54,8 +54,9 @@ class SessionChatRequest(BaseModel):
 class RepositoryIndexRequest(BaseModel):
     """Repository identity needed when indexing before the first chat request."""
 
-    repoUrl: str = Field(min_length=1, max_length=2_048)
-    defaultBranch: str | None = Field(default="main", max_length=256)
+    repoUrl: str | None = Field(default=None, min_length=1, max_length=2_048)
+    defaultBranch: str | None = Field(default=None, max_length=256)
+    lexicalOnly: StrictBool = False
 
 
 class CodeEditProposalRequest(BaseModel):

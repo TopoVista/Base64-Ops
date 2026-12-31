@@ -21,7 +21,8 @@ class RagService:
         self.workspace = WorkspaceService()
 
     async def index_workspace(
-        self, session: dict[str, Any], repo_path: Path, *, revision: str | None = None
+        self, session: dict[str, Any], repo_path: Path, *, revision: str | None = None,
+        lexical_only: bool = False
     ) -> dict[str, Any]:
         db = get_db()
         settings = get_settings()
@@ -50,7 +51,7 @@ class RagService:
             name="rag_temporal_lexical",
         )
         rows = self._document_rows(documents)
-        vector_requested = bool(settings.rag_vector_enabled and settings.openai_api_key)
+        vector_requested = bool(not lexical_only and settings.rag_vector_enabled and settings.openai_api_key)
         if revision:
             persistence = await self._persist_revision_rows(
                 collection=db.rag_chunks,
@@ -85,6 +86,7 @@ class RagService:
             "indexed": len(documents),
             "storage": "lexical",
             "vectorIndexed": False,
+            "lexicalOnly": lexical_only,
             **index_stats,
             **persistence,
         }

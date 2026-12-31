@@ -59,9 +59,12 @@ async def run_job(job: dict) -> None:
     if job.get("type") == "purge_expired_guide_history":
         await get_db().product_assistant_messages.delete_many({"createdAt": {"$lt": job["payload"]["before"]}})
         return
-    if job.get("type") == "reindex_repository":
+    if job.get("type") in {"reindex_repository", "reindex_repository_lexical"}:
         session_id = str((job.get("payload") or {}).get("sessionId", ""))
         commit_sha = str((job.get("payload") or {}).get("commitSha", "")) or None
+        lexical_only = (job.get("payload") or {}).get("lexicalOnly", False)
+        if not isinstance(lexical_only, bool) or (job["type"] == "reindex_repository_lexical" and not lexical_only):
+            raise ValueError("Invalid reindex mode in server job")
         session = await get_db().sessions.find_one({"_id": session_id, "userId": job.get("userId")})
         if not session:
             # The session may have been deleted while this job waited. It is
@@ -73,14 +76,18 @@ async def run_job(job: dict) -> None:
                 str(job["userId"]), session["slugId"], session["repoUrl"],
                 session.get("defaultBranch") or "main", commit_sha,
             ) as repo_path:
-                result = await RagService().index_workspace(session, repo_path, revision=commit_sha)
+                result = await RagService().index_workspace(
+                    session, repo_path, revision=commit_sha, lexical_only=lexical_only
+                )
                 snapshot = await _build_graph_snapshot(workspace, session, repo_path)
         else:
             repo_path, _ = await workspace.ensure_workspace(
                 str(job["userId"]), session["slugId"], session["repoUrl"], session.get("defaultBranch") or "main"
             )
             commit_sha = workspace.head_commit(repo_path)
-            result = await RagService().index_workspace(session, repo_path, revision=commit_sha)
+            result = await RagService().index_workspace(
+                session, repo_path, revision=commit_sha, lexical_only=lexical_only
+            )
             snapshot = await _build_graph_snapshot(workspace, session, repo_path)
         index_status = "ready" if result.get("indexed") else "empty"
         index_error = None if result.get("indexed") else "Repository contains no supported indexable files."
@@ -102,6 +109,8 @@ async def run_job(job: dict) -> None:
                     "result": {
                         "indexedRevision": commit_sha,
                         "snapshotStatus": result.get("snapshotStatus"),
+                        "lexicalOnly": lexical_only,
+                        "vectorIndexed": bool(result.get("vectorIndexed")),
                         "indexed": int(result.get("indexed", 0)),
                         "truncated": bool(result.get("truncated")),
                     }

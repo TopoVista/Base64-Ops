@@ -94,6 +94,7 @@ def test_trusted_client_ip_accepts_only_a_single_valid_edge_address() -> None:
         "/api/stream-diagnostic",
         "/api/apply-patch",
         "/api/session/session-a/rag/reindex",
+        "/api/session/session-a/rag/reindex-lexical",
         "/api/session/session-a/ci/refresh",
         "/api/session/session-a/code/propose",
         "/api/session/session-a/approval/approval-a",

@@ -27,6 +27,7 @@ _BYPASS_PATHS = frozenset({"/health", "/api/health", "/ready", "/api/ready"})
 _EXPENSIVE_SESSION_SUFFIXES = frozenset(
     {
         "/rag/reindex",
+        "/rag/reindex-lexical",
         "/ci/refresh",
         "/code/propose",
         "/pr",

@@ -198,11 +198,11 @@ const ChatInput = ({
               title={!repo
                 ? "Select a repository before indexing it."
                 : !isSessionReady
-                  ? "Index now to create this repository workspace before your first question."
-                  : "Index supported repository files for evidence retrieval."}
+                  ? "Create this repository workspace with lexical-only indexing; no external embeddings during reindex."
+                  : "Index supported repository files for lexical retrieval; no external embeddings during reindex."}
             >
               {isReindexing ? <Spinner className="size-4" /> : <Zap className="size-4" />}
-              Reindex RAG
+              Reindex RAG (lexical)
             </Button>
 
             {branchName ? (
