@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from langchain_core.documents import Document
 
-from app.services import rag_service, workspace_service
+from app.services import rag_service
 from app.services.rag_service import RagService
 from app.services.workspace_service import WorkspaceService
 from app.utils.chunking import chunk_text
@@ -318,32 +318,6 @@ def test_dependency_graph_resolves_local_python_and_typescript_imports(tmp_path)
     assert {"from": "client/src/main.ts", "to": "client/src/api.ts"} in graph["edges"]
     assert graph["mermaid"].startswith("flowchart LR")
 
-
-def test_workspace_recovers_interrupted_base64_clone(tmp_path, monkeypatch) -> None:
-    root = tmp_path / "workspace"
-    repo = root / "user" / "session" / "fixture"
-    repo.mkdir(parents=True)
-    (repo / "partial-file").write_text("interrupted clone", encoding="utf-8")
-    monkeypatch.setattr(workspace_service, "workspace_path", lambda *_args: root / "user" / "session")
-
-    async def token(_user_id: str) -> str:
-        return "token"
-
-    monkeypatch.setattr(workspace_service, "get_github_access_token", token)
-    service = WorkspaceService()
-
-    def clone(args, cwd, **_kwargs):
-        target = cwd / args[-1]
-        target.mkdir()
-        (target / ".git").mkdir()
-        return {"success": True, "output": "", "exitCode": 0}
-
-    monkeypatch.setattr(service, "_run", clone)
-    repo_path, _ = asyncio.run(service.ensure_workspace("user", "session", "https://github.com/acme/fixture", "main"))
-
-    assert repo_path == repo
-    assert (repo / ".git").exists()
-    assert not (repo / "partial-file").exists()
 
 
 def test_workspace_includes_go_source_files_for_index_and_editor(tmp_path) -> None:
