@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ from fastapi import HTTPException, status
 
 from app.core.config import get_settings
 from app.services.github_service import get_github_access_token, normalize_github_repository_url
+
+WORKSPACE_LOCK_WAIT_SECONDS = 15
 
 SAFE_READ_COMMANDS = {
     "git status",
@@ -29,10 +32,14 @@ def repo_name_from_url(repo_url: str) -> str:
 
 
 def workspace_path(user_id: str, slug_id: str) -> Path:
-    root = get_settings().workspace_root
-    safe_user = re.sub(r"[^a-zA-Z0-9._-]+", "-", user_id)
-    safe_slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", slug_id)
-    return (root / safe_user / safe_slug).resolve()
+    root = get_settings().workspace_root.resolve()
+    parts = (user_id, slug_id)
+    if any(not re.fullmatch(r"[a-zA-Z0-9._-]+", part) or part in {".", ".."} for part in parts):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid workspace scope")
+    path = root / user_id / slug_id
+    if path.resolve() != path:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace scope could not be verified")
+    return path
 
 
 def branch_name_from_prompt(prompt: str | None) -> str:
@@ -50,45 +57,145 @@ class WorkspaceService:
         repo_url: str,
         default_branch: str | None,
     ) -> tuple[Path, str]:
-        # Defense in depth: sessions are authorized at creation, and the
-        # workspace boundary independently refuses a token-bearing clone to
-        # any non-GitHub host.
+        # A local checkout is not a statement about current remote HEAD.
         _owner, _repository, canonical_repo_url = normalize_github_repository_url(repo_url)
         path = workspace_path(user_id, slug_id)
         repo_name = repo_name_from_url(canonical_repo_url)
-        repo_path = path / repo_name
-        if repo_path.exists() and (repo_path / ".git").exists():
-            return repo_path, repo_name
-        if repo_path.exists():
-            # A previous clone may have been interrupted (expired OAuth,
-            # network loss, or a cancelled first index). This is a
-            # Base64-managed workspace path, never a user-supplied path. A
-            # partial directory cannot be repaired by git clone, so remove it
-            # before rebuilding the workspace from the remote repository.
-            if repo_path.parent.resolve() != path.resolve():
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsafe workspace path")
-            if repo_path.is_dir():
-                shutil.rmtree(repo_path)
-            else:
-                repo_path.unlink()
-        path.mkdir(parents=True, exist_ok=True)
+        if repo_name in {".", ".."}:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid repository workspace name")
+        ready = await asyncio.to_thread(self._existing_checkout, path, repo_name, canonical_repo_url)
+        if ready is not None:
+            return ready, repo_name
         token = await get_github_access_token(user_id)
-        authed_url = self._with_token(canonical_repo_url, token)
-        args = ["git", "clone", "--depth", "1"]
-        if default_branch:
-            args.extend(["--branch", default_branch])
-        args.extend([authed_url, repo_name])
-        # ``git clone`` may spend seconds on a large repository. This service
-        # is called by the API graph and indexed-worker jobs, so blocking the
-        # event loop here would delay SSE, database I/O, and job lease
-        # heartbeats for unrelated tenants.
-        result = await asyncio.to_thread(self._run, args, cwd=path, hide_token=token)
-        if result["exitCode"] != 0:
+        # The worker owns the lock, staging directory and cleanup together.
+        # A cancelled waiter cannot delete a directory while git is writing it.
+        ready = await asyncio.to_thread(
+            self._publish_checkout, path, repo_name, canonical_repo_url, default_branch, token
+        )
+        return ready, repo_name
+
+    def _contained(self, path: Path, parent: Path) -> bool:
+        return not path.is_symlink() and path.resolve() == parent.resolve() / path.name
+
+    def _checkout_state(self, path: Path, parent: Path, canonical_url: str) -> str:
+        if not self._contained(path, parent):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace path could not be verified")
+        if not path.exists():
+            return "missing"
+        git_dir = path / ".git"
+        if not git_dir.is_dir() or not self._contained(git_dir, path):
+            return "incomplete"
+        root = self._run(["git", "rev-parse", "--show-toplevel"], cwd=path)
+        if not root["success"] or Path(root["output"]).resolve() != path.resolve():
+            return "incomplete"
+        # Inspect identity without printing the possibly credential-bearing remote.
+        remote = self._run(["git", "config", "--get", "remote.origin.url"], cwd=path)
+        if not remote["success"]:
+            return "incomplete"
+        try:
+            parsed = urlparse(remote["output"].strip())
+            candidate = urlunparse((parsed.scheme, parsed.hostname or "", parsed.path, "", "", ""))
+            if parsed.port or parsed.query or parsed.fragment:
+                raise ValueError
+            _, _, normalized = normalize_github_repository_url(candidate)
+        except (ValueError, HTTPException):
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Failed to clone repository: {result['output']}",
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Workspace repository identity could not be verified",
+            ) from None
+        if normalized.lower() != canonical_url.lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Workspace repository identity does not match",
             )
-        return repo_path, repo_name
+        head = self._run(["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=path)
+        return "ready" if head["success"] and re.fullmatch(r"[0-9a-f]{40}", head["output"].strip()) else "incomplete"
+
+    def _existing_checkout(self, path: Path, repo_name: str, canonical_url: str) -> Path | None:
+        # Preserve legacy partial checkouts. A new, separate ready slot is used
+        # only when the original is incomplete, never when identity mismatches.
+        legacy = path / repo_name
+        legacy_state = self._checkout_state(legacy, path, canonical_url)
+        if legacy_state == "ready":
+            return legacy
+        recovered = path / f".base64-ready-{repo_name}"
+        recovery_state = self._checkout_state(recovered, path, canonical_url)
+        if recovery_state == "ready":
+            return recovered
+        if recovery_state != "missing":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Recovery checkout is incomplete; existing files preserved",
+            )
+        return None
+
+    def _publish_checkout(
+        self, path: Path, repo_name: str, canonical_url: str, default_branch: str | None, token: str
+    ) -> Path:
+        path.mkdir(parents=True, exist_ok=True)
+        # mkdir is an atomic cross-process lock on a shared local filesystem.
+        # Do not steal a previous lock: crashes leave a bounded, safe blocker.
+        lock = path / f".base64-{repo_name}.publish.lock"
+        deadline = time.monotonic() + WORKSPACE_LOCK_WAIT_SECONDS
+        while True:
+            try:
+                lock.mkdir()
+                break
+            except FileExistsError:
+                if time.monotonic() >= deadline:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Workspace preparation is busy; retry later. Existing files preserved",
+                    ) from None
+                time.sleep(0.1)
+        try:
+            ready = self._existing_checkout(path, repo_name, canonical_url)
+            if ready is not None:
+                return ready
+            destination = path / repo_name
+            if destination.exists():
+                destination = path / f".base64-ready-{repo_name}"
+            # Only the worker-created staging tree may be removed by cleanup.
+            with tempfile.TemporaryDirectory(prefix=".base64-stage-", dir=path) as stage_root:
+                stage = Path(stage_root) / "checkout"
+                args = ["git", "clone", "--depth", "1"]
+                if default_branch:
+                    args.extend(["--branch", default_branch])
+                args.extend([self._with_token(canonical_url, token), str(stage)])
+                try:
+                    result = self._run(args, cwd=path, hide_token=token)
+                except (subprocess.TimeoutExpired, OSError):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Repository checkout timed out or failed; existing files preserved",
+                    ) from None
+                if not result["success"]:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Repository checkout failed; verify GitHub access and retry. Existing files preserved",
+                    )
+                if self._checkout_state(stage, Path(stage_root), canonical_url) != "ready":
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Repository checkout could not be verified; existing files preserved",
+                    )
+                if default_branch and self.current_branch(stage) != default_branch:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Repository checkout branch could not be verified",
+                    )
+                if destination.exists() or not self._contained(destination, path):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Repository workspace changed during preparation; existing files preserved",
+                    )
+                # All new publishers participate in the lock. Do not replace an
+                # occupied destination or attempt destructive recovery.
+                stage.rename(destination)
+                return destination
+        finally:
+            lock.rmdir()
+
 
     @asynccontextmanager
     async def revision_workspace(
