@@ -5,6 +5,10 @@ on:
     paths:
       - "client/src/pages/workflow-studio/**"
       - "client/scripts/check-dependency-plan-browser.mjs"
+      - "client/src/pages/incidents/**"
+      - "client/qa/**"
+      - "client/scripts/check-recovery-brief-browser.mjs"
+      - "backend/app/services/recovery_brief_service.py"
       - ".github/workflows/workflow-studio-browser.yml"
 
 permissions:
@@ -55,6 +59,50 @@ jobs:
         if: always()
         with:
           name: workflow-studio-synthetic-browser
+          path: ${{ runner.temp }}/base64-browser-qa
+          retention-days: 3
+          if-no-files-found: warn
+
+  recovery-brief-browser:
+    name: Recovery Brief synthetic Chromium QA
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - name: Install isolated pinned browser tooling (not an app dependency)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/base64-playwright" --no-save --ignore-scripts playwright@1.66.1
+          "$RUNNER_TEMP/base64-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build and verify synthetic Recovery Brief only
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/base64-playwright/node_modules/playwright/index.mjs
+          BROWSER_QA_ARTIFACTS: ${{ runner.temp }}/base64-browser-qa
+        run: |
+          npx vite build --config qa/vite.recovery.config.ts --outDir "$RUNNER_TEMP/base64-recovery-qa"
+          npm run preview -- --host 127.0.0.1 --port 4174 --strictPort --outDir "$RUNNER_TEMP/base64-recovery-qa" > "$RUNNER_TEMP/base64-recovery-preview.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:4174/qa/recovery.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent --max-time 2 http://127.0.0.1:4174/qa/recovery.html >/dev/null
+          node scripts/check-recovery-brief-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-brief-synthetic-browser
           path: ${{ runner.temp }}/base64-browser-qa
           retention-days: 3
           if-no-files-found: warn

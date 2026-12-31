@@ -164,6 +164,10 @@ async def test_direct_detail_and_export_cross_tenant_revoked(workspace):
         assert data["incident"]["workflowRunAttempt"]==2
         assert data["evidence"][0]["excerpt"]=="Authorization: Bearer [REDACTED]"
         assert len(data["evidence"])==1
+        assert data["brief"]["mode"]=="collect"
+        assert data["brief"]["assistantQuestion"] is None
+        assert data["brief"]["modelInvoked"] is False
+        assert "cross" not in data["brief"]["evidenceIds"]
         for id_ in ["b","revoked"]:
             assert (await c.get(f"/api/incidents/recovery/{id_}")).status_code==404
             assert (await c.get(f"/api/incidents/recovery/{id_}/handoff")).status_code==404
