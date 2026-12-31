@@ -40,7 +40,7 @@ from app.services.ci_investigation_service import CIInvestigationService
 from app.services.ci_request_intent import extract_ci_request_intent
 from app.services.ci_run_resolution_service import CIRunResolutionService
 from app.services.counterfactual_verification_service import CounterfactualVerificationService
-from app.services.delivery_service import DeliveryService, content_hash
+from app.services.delivery_service import DELIVERY_EXECUTION_PHASES, DeliveryService, content_hash
 from app.services.evidence_service import EvidenceService
 from app.services.github_service import resolve_authorized_repository
 from app.services.patch_engine import PatchEngine, PatchSafetyError
@@ -1972,6 +1972,29 @@ def _public_approval(approval: dict[str, Any] | None) -> dict[str, Any] | None:
     if not approval:
         return None
     value = serialize_doc(approval) or {}
+    checkpoint = value.get("execution_checkpoint")
+    public_checkpoint = None
+    if isinstance(checkpoint, dict) and checkpoint.get("phase") in DELIVERY_EXECUTION_PHASES:
+        phase = checkpoint["phase"]
+        branch = checkpoint.get("branch")
+        sha = checkpoint.get("local_commit_sha")
+        pr = checkpoint.get("pr_number")
+        updated = checkpoint.get("updated_at")
+        public_checkpoint = {
+            "phase": phase,
+            "outcome": (
+                "completed" if phase == "complete" and value.get("status") == "executed" else "outcome_not_verified"
+            ),
+            "updated_at": (
+                updated if isinstance(updated, str) and re.fullmatch(r"[0-9T:+.Z-]{10,40}", updated) else None
+            ),
+            "branch": (
+                branch if isinstance(branch, str) and re.fullmatch(r"base64/[A-Za-z0-9_-]{1,12}", branch) else None
+            ),
+            "local_commit_sha": sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None,
+            "push_reported_success": True if checkpoint.get("push_reported_success") is True else None,
+            "pr_number": pr if isinstance(pr, int) and not isinstance(pr, bool) and pr > 0 else None,
+        }
     return {
         "id": _safe_replay_text(value.get("id")),
         "status": _safe_replay_text(value.get("status")),
@@ -1980,6 +2003,7 @@ def _public_approval(approval: dict[str, Any] | None) -> dict[str, Any] | None:
         "created_at": _safe_replay_text(value.get("created_at") or value.get("createdAt")),
         "approved_at": _safe_replay_text(value.get("approved_at") or value.get("approvedAt")),
         "executed_at": _safe_replay_text(value.get("executed_at") or value.get("executedAt")),
+        "execution_checkpoint": public_checkpoint,
     }
 
 
