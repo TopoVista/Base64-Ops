@@ -77,10 +77,19 @@ export async function compareWorkflows(base:LocalSnapshot,head:LocalSnapshot):Pr
  const names=[...new Set([...Object.keys(left.jobs),...Object.keys(right.jobs)])].sort();
  const changes:Change[]=[];
  for(const id of names){
-  const original=left.jobs[id],candidate=right.jobs[id],baseLine=left.graph.jobs.find(j=>j.id===id)?.line??null,headLine=right.graph.jobs.find(j=>j.id===id)?.line??null;
+  const original=left.jobs[id],candidate=right.jobs[id],baseJob=left.graph.jobs.find(j=>j.id===id),headJob=right.graph.jobs.find(j=>j.id===id),baseLine=baseJob?.line??null,headLine=headJob?.line??null;
   if(!original&&candidate)changes.push({id,kind:"added",fields:fields({},candidate),baseLine,headLine});
   else if(original&&!candidate)changes.push({id,kind:"removed",fields:fields(original,{}),baseLine,headLine});
-  else if(original&&candidate){const changed=fields(original,candidate);if(changed.length)changes.push({id,kind:"modified",fields:changed,baseLine,headLine});}
+  else if(original&&candidate){
+   if(!baseJob||!headJob)throw Error("Static job graph is inconsistent.");
+   // GitHub needs accepts a string or list of prerequisite identifiers.
+   // The already-validated graph determines that dependency set; text/order
+   // changes remain visible in exact hashes, not a false semantic job change.
+   // Preserve comparison ordering for every other declaration (steps, filters, matrix).
+   const changed=fields(original,candidate).filter(key=>key!=="needs");
+   if(canonical([...baseJob.needs].sort())!==canonical([...headJob.needs].sort()))changed.push("needs");
+   if(changed.length)changes.push({id,kind:"modified",fields:changed.sort(),baseLine,headLine});
+  }
  }
  result.changes=changes;
  result.edgesAdded=edgeDiff(right.graph.edges,left.graph.edges);

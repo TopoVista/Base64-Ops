@@ -1,0 +1,2387 @@
+{
+  "purpose": "Synthetic static text fixtures only; NEVER install or execute as GitHub Actions workflow. Declared graph facts and unknown runtime; current product may fail closed beyond supported subset.",
+  "fixtures": [
+    {
+      "id": "F01",
+      "title": "Add independent job",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  docs:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "build"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "build",
+            "docs"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "docs": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [
+            "docs"
+          ],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F02",
+      "title": "Remove a downstream leaf",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  docs:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "build",
+            "docs",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "docs": [
+              "build"
+            ],
+            "test": [
+              "build"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "docs"
+            ],
+            [
+              "build",
+              "test"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "docs"
+            ],
+            [
+              "build",
+              "test"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "build",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "test": [
+              "build"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "test"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": [
+            "docs"
+          ]
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": [
+            [
+              "build",
+              "docs"
+            ]
+          ]
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": [
+            [
+              "build",
+              "docs"
+            ]
+          ]
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F03",
+      "title": "Change a job ID and retarget dependency",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  compile:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: compile\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "build",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "test": [
+              "build"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "test"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "compile",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "compile": [],
+            "test": [
+              "compile"
+            ]
+          },
+          "declared_edges": [
+            [
+              "compile",
+              "test"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "compile",
+              "test"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [
+            "compile"
+          ],
+          "removed": [
+            "build"
+          ]
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [
+            [
+              "compile",
+              "test"
+            ]
+          ],
+          "removed": [
+            [
+              "build",
+              "test"
+            ]
+          ]
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [
+            [
+              "compile",
+              "test"
+            ]
+          ],
+          "removed": [
+            [
+              "build",
+              "test"
+            ]
+          ]
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F04",
+      "title": "Add upstream edge with transitive fan-out",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  setup:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  setup:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  build:\n    needs: setup\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "build",
+            "report",
+            "setup",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "setup": [],
+            "build": [],
+            "test": [
+              "build"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ],
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "build",
+            "report",
+            "setup",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "setup": [],
+            "build": [
+              "setup"
+            ],
+            "test": [
+              "build"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ],
+            [
+              "setup",
+              "build"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ],
+            [
+              "build",
+              "test"
+            ],
+            [
+              "setup",
+              "build"
+            ],
+            [
+              "setup",
+              "report"
+            ],
+            [
+              "setup",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [
+            [
+              "setup",
+              "build"
+            ]
+          ],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [
+            [
+              "setup",
+              "build"
+            ],
+            [
+              "setup",
+              "report"
+            ],
+            [
+              "setup",
+              "test"
+            ]
+          ],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F05",
+      "title": "Remove bridge dependency",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  setup:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  build:\n    needs: setup\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  setup:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "build",
+            "report",
+            "setup",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "setup": [],
+            "build": [
+              "setup"
+            ],
+            "test": [
+              "build"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ],
+            [
+              "setup",
+              "build"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ],
+            [
+              "build",
+              "test"
+            ],
+            [
+              "setup",
+              "build"
+            ],
+            [
+              "setup",
+              "report"
+            ],
+            [
+              "setup",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "build",
+            "report",
+            "setup",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "setup": [],
+            "build": [],
+            "test": [
+              "build"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ],
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": [
+            [
+              "setup",
+              "build"
+            ]
+          ]
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": [
+            [
+              "setup",
+              "build"
+            ],
+            [
+              "setup",
+              "report"
+            ],
+            [
+              "setup",
+              "test"
+            ]
+          ]
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F06",
+      "title": "Rewire dependency to another upstream",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: b\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "a": [],
+            "b": [],
+            "test": [
+              "a"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "a",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "a",
+              "report"
+            ],
+            [
+              "a",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "a": [],
+            "b": [],
+            "test": [
+              "b"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "b",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "b",
+              "report"
+            ],
+            [
+              "b",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [
+            [
+              "b",
+              "test"
+            ]
+          ],
+          "removed": [
+            [
+              "a",
+              "test"
+            ]
+          ]
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [
+            [
+              "b",
+              "report"
+            ],
+            [
+              "b",
+              "test"
+            ]
+          ],
+          "removed": [
+            [
+              "a",
+              "report"
+            ],
+            [
+              "a",
+              "test"
+            ]
+          ]
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F07",
+      "title": "Add redundant direct dependency",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  c:\n    needs: b\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  c:\n    needs: [a, b]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "a": [],
+            "b": [
+              "a"
+            ],
+            "c": [
+              "b"
+            ]
+          },
+          "declared_edges": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "b",
+              "c"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "c"
+            ],
+            [
+              "b",
+              "c"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "c"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "a": [],
+            "b": [
+              "a"
+            ],
+            "c": [
+              "a",
+              "b"
+            ]
+          },
+          "declared_edges": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "c"
+            ],
+            [
+              "b",
+              "c"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "c"
+            ],
+            [
+              "b",
+              "c"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [
+            [
+              "a",
+              "c"
+            ]
+          ],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F08",
+      "title": "Diamond fan-in becomes two branches",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  c:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  d:\n    needs: [b, c]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  c:\n    needs: a\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  d:\n    needs: b\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "a": [],
+            "b": [
+              "a"
+            ],
+            "c": [
+              "a"
+            ],
+            "d": [
+              "b",
+              "c"
+            ]
+          },
+          "declared_edges": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "c"
+            ],
+            [
+              "b",
+              "d"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "c"
+            ],
+            [
+              "a",
+              "d"
+            ],
+            [
+              "b",
+              "d"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "a": [],
+            "b": [
+              "a"
+            ],
+            "c": [
+              "a"
+            ],
+            "d": [
+              "b"
+            ]
+          },
+          "declared_edges": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "c"
+            ],
+            [
+              "b",
+              "d"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "a",
+              "c"
+            ],
+            [
+              "a",
+              "d"
+            ],
+            [
+              "b",
+              "d"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": [
+            [
+              "c",
+              "d"
+            ]
+          ]
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": [
+            [
+              "c",
+              "d"
+            ]
+          ]
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F09",
+      "title": "Order-only and scalar/list normalization",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  c:\n    needs: [a, b]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  d:\n    needs: c\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  d:\n    needs: [c]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  c:\n    needs: [b, a]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "a": [],
+            "b": [],
+            "c": [
+              "a",
+              "b"
+            ],
+            "d": [
+              "c"
+            ]
+          },
+          "declared_edges": [
+            [
+              "a",
+              "c"
+            ],
+            [
+              "b",
+              "c"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "a",
+              "c"
+            ],
+            [
+              "a",
+              "d"
+            ],
+            [
+              "b",
+              "c"
+            ],
+            [
+              "b",
+              "d"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "d": [
+              "c"
+            ],
+            "c": [
+              "a",
+              "b"
+            ],
+            "b": [],
+            "a": []
+          },
+          "declared_edges": [
+            [
+              "a",
+              "c"
+            ],
+            [
+              "b",
+              "c"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "a",
+              "c"
+            ],
+            [
+              "a",
+              "d"
+            ],
+            [
+              "b",
+              "c"
+            ],
+            [
+              "b",
+              "d"
+            ],
+            [
+              "c",
+              "d"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F10",
+      "title": "Add a trigger event",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "push": null,
+            "pull_request": null
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [
+            "pull_request"
+          ],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F11",
+      "title": "Change push branch filter",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  push:\n    branches: [main, release]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "push": {
+              "branches": [
+                "main"
+              ]
+            }
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "push": {
+              "branches": [
+                "main",
+                "release"
+              ]
+            }
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": [
+            "push"
+          ]
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F12",
+      "title": "Change path filter and preserve order",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  pull_request:\n    paths: [\"src/**\", \"!src/generated/**\"]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  pull_request:\n    paths: [\"!src/generated/**\", \"src/**\"]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "pull_request": {
+              "paths": [
+                "src/**",
+                "!src/generated/**"
+              ]
+            }
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "pull_request": {
+              "paths": [
+                "!src/generated/**",
+                "src/**"
+              ]
+            }
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": [
+            "pull_request"
+          ]
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "event_path_matching_requires_real_event"
+        ],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F13",
+      "title": "Change dispatch input default",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  workflow_dispatch:\n    inputs:\n      mode:\n        type: choice\n        options: [quick, full]\n        default: quick\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  workflow_dispatch:\n    inputs:\n      mode:\n        type: choice\n        options: [quick, full]\n        default: full\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "workflow_dispatch": {
+              "inputs": {
+                "mode": {
+                  "type": "choice",
+                  "options": [
+                    "quick",
+                    "full"
+                  ],
+                  "default": "quick"
+                }
+              }
+            }
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "test"
+          ],
+          "triggers": {
+            "workflow_dispatch": {
+              "inputs": {
+                "mode": {
+                  "type": "choice",
+                  "options": [
+                    "quick",
+                    "full"
+                  ],
+                  "default": "full"
+                }
+              }
+            }
+          },
+          "normalized_needs_by_job": {
+            "test": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": [
+            "workflow_dispatch"
+          ]
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "dispatch_input_value_at_runtime"
+        ],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F14",
+      "title": "Change recurring schedule",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  schedule:\n    - cron: \"17 5 * * 1\"\njobs:\n  report:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  schedule:\n    - cron: \"37 5 * * 1\"\njobs:\n  report:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "report"
+          ],
+          "triggers": {
+            "schedule": [
+              {
+                "cron": "17 5 * * 1"
+              }
+            ]
+          },
+          "normalized_needs_by_job": {
+            "report": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "report"
+          ],
+          "triggers": {
+            "schedule": [
+              {
+                "cron": "37 5 * * 1"
+              }
+            ]
+          },
+          "normalized_needs_by_job": {
+            "report": []
+          },
+          "declared_edges": [],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": [
+            "schedule"
+          ]
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "actual_scheduler_delivery"
+        ],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F15",
+      "title": "Change job if predicate",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    if: ${{ github.ref == 'refs/heads/main' }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: build\n    if: ${{ always() }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "build",
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "test": [
+              "build"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ],
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "build",
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "test": [
+              "build"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ],
+            [
+              "build",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [
+          "test"
+        ],
+        "changed_job_top_level_keys": {
+          "test": [
+            "if"
+          ]
+        },
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "if_expression_evaluation",
+          "conditional_execution_and_status_propagation"
+        ],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F16",
+      "title": "Change literal matrix axis",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    strategy:\n      matrix:\n        variant: [small, medium]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  build:\n    strategy:\n      matrix:\n        variant: [small, medium, large]\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "build",
+            "report"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "report": [
+              "build"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "build",
+            "report"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "build": [],
+            "report": [
+              "build"
+            ]
+          },
+          "declared_edges": [
+            [
+              "build",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "build",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [
+          "build"
+        ],
+        "changed_job_top_level_keys": {
+          "build": [
+            "strategy"
+          ]
+        },
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "matrix_instance_expansion_unsupported",
+          "runner_execution"
+        ],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F17",
+      "title": "Change dynamic-expression matrix",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  workflow_dispatch:\n    inputs:\n      plan:\n        type: string\n        default: '{\"variant\":[\"small\"]}'\n      next_plan:\n        type: string\n        default: '{\"variant\":[\"small\",\"large\"]}'\njobs:\n  prepare:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: prepare\n    strategy:\n      matrix: ${{ fromJSON(inputs.plan) }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non:\n  workflow_dispatch:\n    inputs:\n      plan:\n        type: string\n        default: '{\"variant\":[\"small\"]}'\n      next_plan:\n        type: string\n        default: '{\"variant\":[\"small\",\"large\"]}'\njobs:\n  prepare:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: prepare\n    strategy:\n      matrix: ${{ fromJSON(inputs.next_plan) }}\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "prepare",
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "workflow_dispatch": {
+              "inputs": {
+                "plan": {
+                  "type": "string",
+                  "default": "{\"variant\":[\"small\"]}"
+                },
+                "next_plan": {
+                  "type": "string",
+                  "default": "{\"variant\":[\"small\",\"large\"]}"
+                }
+              }
+            }
+          },
+          "normalized_needs_by_job": {
+            "prepare": [],
+            "test": [
+              "prepare"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "prepare",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "prepare",
+              "report"
+            ],
+            [
+              "prepare",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "prepare",
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "workflow_dispatch": {
+              "inputs": {
+                "plan": {
+                  "type": "string",
+                  "default": "{\"variant\":[\"small\"]}"
+                },
+                "next_plan": {
+                  "type": "string",
+                  "default": "{\"variant\":[\"small\",\"large\"]}"
+                }
+              }
+            }
+          },
+          "normalized_needs_by_job": {
+            "prepare": [],
+            "test": [
+              "prepare"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "prepare",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "prepare",
+              "report"
+            ],
+            [
+              "prepare",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [
+          "test"
+        ],
+        "changed_job_top_level_keys": {
+          "test": [
+            "strategy"
+          ]
+        },
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "fromJSON_expression_evaluation",
+          "matrix_instance_count_unknown",
+          "input_value_unknown"
+        ],
+        "fixture_validity": "valid_static_fixture"
+      }
+    },
+    {
+      "id": "F18",
+      "title": "Change reusable workflow reference",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  prepare:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  delegate:\n    needs: prepare\n    uses: example-fixture-org/fixture-repo/.github/workflows/check.yml@v1\n  report:\n    needs: delegate\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  prepare:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  delegate:\n    needs: prepare\n    uses: example-fixture-org/fixture-repo/.github/workflows/check.yml@v2\n  report:\n    needs: delegate\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "delegate",
+            "prepare",
+            "report"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "prepare": [],
+            "delegate": [
+              "prepare"
+            ],
+            "report": [
+              "delegate"
+            ]
+          },
+          "declared_edges": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ],
+            [
+              "prepare",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "delegate",
+            "prepare",
+            "report"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "prepare": [],
+            "delegate": [
+              "prepare"
+            ],
+            "report": [
+              "delegate"
+            ]
+          },
+          "declared_edges": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ],
+            [
+              "prepare",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [
+          "delegate"
+        ],
+        "changed_job_top_level_keys": {
+          "delegate": [
+            "uses"
+          ]
+        },
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "remote_reusable_workflow_contents_missing",
+          "cross_workflow_reachability_unknown"
+        ],
+        "fixture_validity": "caller_syntax_fixture_external_reference_unresolved"
+      }
+    },
+    {
+      "id": "F19",
+      "title": "Switch local reusable callee (not supplied)",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  prepare:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  delegate:\n    needs: prepare\n    uses: ./.github/workflows/alpha.yml\n  report:\n    needs: delegate\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  prepare:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  delegate:\n    needs: prepare\n    uses: ./.github/workflows/beta.yml\n  report:\n    needs: delegate\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "delegate",
+            "prepare",
+            "report"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "prepare": [],
+            "delegate": [
+              "prepare"
+            ],
+            "report": [
+              "delegate"
+            ]
+          },
+          "declared_edges": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ],
+            [
+              "prepare",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "delegate",
+            "prepare",
+            "report"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "prepare": [],
+            "delegate": [
+              "prepare"
+            ],
+            "report": [
+              "delegate"
+            ]
+          },
+          "declared_edges": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "delegate",
+              "report"
+            ],
+            [
+              "prepare",
+              "delegate"
+            ],
+            [
+              "prepare",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": []
+        },
+        "retained_job_config_changed_excluding_needs": [
+          "delegate"
+        ],
+        "changed_job_top_level_keys": {
+          "delegate": [
+            "uses"
+          ]
+        },
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": {
+          "added": [],
+          "removed": []
+        },
+        "reachability_delta_status": "known_declared_only",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "local_reusable_workflow_files_missing",
+          "cross_workflow_reachability_unknown"
+        ],
+        "fixture_validity": "caller_syntax_fixture_local_reference_unresolved"
+      }
+    },
+    {
+      "id": "F20",
+      "title": "Unresolved needs after job removal",
+      "before_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  prepare:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  test:\n    needs: prepare\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "after_yaml": "# SYNTHETIC FIXTURE ONLY - do not run\nname: Static fixture\non: push\njobs:\n  test:\n    needs: prepare\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  report:\n    needs: test\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n",
+      "expected": {
+        "before": {
+          "declared_job_ids": [
+            "prepare",
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "prepare": [],
+            "test": [
+              "prepare"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "prepare",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "complete_declared_graph",
+          "unresolved_edges": [],
+          "known_declared_downstream_pairs": [
+            [
+              "prepare",
+              "report"
+            ],
+            [
+              "prepare",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": true
+        },
+        "after": {
+          "declared_job_ids": [
+            "report",
+            "test"
+          ],
+          "triggers": {
+            "push": null
+          },
+          "normalized_needs_by_job": {
+            "test": [
+              "prepare"
+            ],
+            "report": [
+              "test"
+            ]
+          },
+          "declared_edges": [
+            [
+              "prepare",
+              "test"
+            ],
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "local_graph_status": "invalid_unresolved_needs",
+          "unresolved_edges": [
+            [
+              "prepare",
+              "test"
+            ]
+          ],
+          "known_declared_downstream_pairs": [
+            [
+              "test",
+              "report"
+            ]
+          ],
+          "reachability_complete": false
+        },
+        "job_id_delta": {
+          "added": [],
+          "removed": [
+            "prepare"
+          ]
+        },
+        "retained_job_config_changed_excluding_needs": [],
+        "changed_job_top_level_keys": {},
+        "needs_edge_delta": {
+          "added": [],
+          "removed": []
+        },
+        "trigger_delta": {
+          "added": [],
+          "removed": [],
+          "changed": []
+        },
+        "declared_reachability_delta": null,
+        "reachability_delta_status": "unknown_incomplete_graph",
+        "runtime_execution_impact": "unknown_not_executed",
+        "unknown_or_unsupported": [
+          "unresolved_needs_target_prepare",
+          "complete_reachability_delta_unknown"
+        ],
+        "fixture_validity": "intentionally_invalid_after_dangling_needs"
+      }
+    }
+  ]
+}
