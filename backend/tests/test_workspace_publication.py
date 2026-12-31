@@ -3,6 +3,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -163,3 +164,19 @@ def test_unavailable_credential_does_not_remove_legacy_files(fixtures, monkeypat
     assert error.value.status_code == 401
     assert (old / "existing.txt").read_text(encoding="utf-8") == "preserved"
     assert counts["clone"] == 0 and not any(old.parent.glob(".base64-stage-*"))
+
+
+def test_actual_workspace_scope_and_containment(tmp_path, monkeypatch):
+    root = tmp_path / "managed-workspaces"
+    monkeypatch.setattr(workspace_service, "get_settings", lambda: SimpleNamespace(workspace_root=root))
+    workspace = workspace_service.workspace_path("user_01", "session-01")
+    assert workspace == root.resolve() / "user_01" / "session-01"
+    assert workspace.relative_to(root.resolve()).parts == ("user_01", "session-01")
+    for user, slug in (("user with space", "session-01"), ("user_01", ""), ("user_01", "session with space")):
+        with pytest.raises(HTTPException) as error:
+            workspace_service.workspace_path(user, slug)
+        assert error.value.status_code == 400
+    service = WorkspaceService()
+    assert service._contained(workspace / "fixture", workspace)
+    sibling = root / "user_02" / "session-01" / "fixture"
+    assert not service._contained(sibling, workspace)
