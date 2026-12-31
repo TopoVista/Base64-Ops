@@ -428,3 +428,23 @@ def test_unresolved_nested_snapshot_is_projected_without_mutating_evidence(circu
     assert projection["status"] == projection["result"]["status"] == "partial"
     assert projection["recorded_result_status"] == "success" and projection["pull_request_number"] == 17
     assert nested["status"] == nested["result"]["status"] == "success"
+
+
+def test_known_local_failure_with_confirmed_receipt_and_cas_is_terminal_once(circuit):
+    db, events, settings, run, _target = circuit
+    settings["commit_unsuccessful"] = True
+    assert run()["status"] == "failed"
+    assert db.approvals.row["status"] == "failed" and db.approvals.failure_updates == 1
+    assert db.delivery_results.insert_attempts == 1 and "push_remote" not in events
+    assert run()["status"] == "already_processed"
+
+
+def test_failure_redaction_exception_does_not_reenter_failure_writer(circuit, monkeypatch):
+    db, events, settings, run, _target = circuit
+    settings["commit_unsuccessful"] = True
+    def unavailable(_self, _detail):
+        raise OSError("synthetic redaction unavailable")
+    monkeypatch.setattr(delivery_service.RedactionService, "redact", unavailable)
+    assert run()["status"] == "partial"
+    assert db.approvals.row["status"] == "executing" and db.delivery_results.insert_attempts == 0
+    assert "push_remote" not in events

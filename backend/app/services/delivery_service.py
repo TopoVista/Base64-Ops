@@ -520,22 +520,25 @@ class DeliveryService:
         detail: str,
         validation: list[ValidationResult] | None = None,
     ) -> dict[str, Any]:
-        result = DeliveryResult(
-            id=new_id("dlr_"),
-            delivery_plan_id=plan.id,
-            approval_id=approval["id"],
-            repository_id=plan.repository_id,
-            validation_results=validation or [],
-            status="failed",
-            failure_stage=stage,
-            created_at=utc_now(),
-        )
-        document = result.model_dump()
-        document["_id"] = result.id
-        document["user_id"] = approval["user_id"]
         # A failure record is attempted once. Any uncertain write, signer
         # outage or failed CAS leaves the execution fenced for review.
         try:
+            reason = self.redactor.redact(detail)
+            if approval.get("execution_checkpoint"):
+                reason += " Earlier local or remote effects may exist; review the checkpoint before a new attempt."
+            result = DeliveryResult(
+                id=new_id("dlr_"),
+                delivery_plan_id=plan.id,
+                approval_id=approval["id"],
+                repository_id=plan.repository_id,
+                validation_results=validation or [],
+                status="failed",
+                failure_stage=stage,
+                created_at=utc_now(),
+            )
+            document = result.model_dump()
+            document["_id"] = result.id
+            document["user_id"] = approval["user_id"]
             db = get_db()
             await db.delivery_results.insert_one(document)
             ledger_receipt = await AssuranceLedgerService().record_delivery_receipt(
@@ -562,12 +565,9 @@ class DeliveryService:
             )
             if not finished:
                 return self._interrupted()
+            return {"status": "failed", "failure_stage": stage, "reason": reason, "result": document}
         except Exception:
             return self._interrupted()
-        reason = self.redactor.redact(detail)
-        if approval.get("execution_checkpoint"):
-            reason += " Earlier local or remote effects may exist; review the checkpoint before a new attempt."
-        return {"status": "failed", "failure_stage": stage, "reason": reason, "result": document}
 
     @staticmethod
     def _owner_repo(repo_url: str) -> tuple[str, str]:
