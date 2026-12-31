@@ -157,6 +157,7 @@ class WriterPermit:
     request_id: str
     generation_id: str
     token: str = field(repr=False)
+    requested_revision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
