@@ -67,7 +67,7 @@ function DecisionPane({detail,account,getToken,onSaved,transport}:{
   }
   const canReview=r.availableDecisions.includes("review_current");
   return <aside className="recovery-decision" aria-label="Human decision">
-    <span className="recovery-kicker">02 / Human decision</span>
+    <span className="recovery-kicker">Review decision</span>
     <h2>Next safe action</h2>
     <p>{canReview?"A supported condition was observed. Review it in the existing repository session; this desk does not authorize a patch.":i.applicability==="historical_fixed"?"The historical correction is observed, not recovery verified. No new patch is justified.":"Collect evidence or hold; no actionable patch is established."}</p>
     <section className="recovery-decision-record">
@@ -81,10 +81,10 @@ function DecisionPane({detail,account,getToken,onSaved,transport}:{
       <select id="recovery-choice" value={choice} onChange={e=>setChoice(e.target.value as RecoveryDecision)}>
         <option value="">Select next action</option>{r.availableDecisions.map(v=><option key={v} value={v}>{actionText[v]}</option>)}
       </select>
-      <label htmlFor="recovery-owner">Owner note (optional, no external assignment)</label>
+      <details className="recovery-optional"><summary>Optional review notes</summary><label htmlFor="recovery-owner">Owner note (optional, no external assignment)</label>
       <Input id="recovery-owner" maxLength={80} value={owner} onChange={e=>setOwner(e.target.value)}/>
       <label htmlFor="recovery-note">Review note (optional)</label>
-      <Textarea id="recovery-note" maxLength={1000} value={note} onChange={e=>setNote(e.target.value)}/>
+      <Textarea id="recovery-note" maxLength={1000} value={note} onChange={e=>setNote(e.target.value)}/></details>
       <Button type="submit" disabled={!choice||mutation.isPending} className="w-full mt-3">{mutation.isPending?"Recording…":"Record disposition"}</Button>
       {mutation.isError&&<div role="alert"><p>Decision not recorded. Refresh the exact incident snapshot before retrying.</p><Button type="button" variant="outline" onClick={onSaved}>Refresh snapshot</Button></div>}
     </form>
@@ -110,7 +110,7 @@ function DecisionPane({detail,account,getToken,onSaved,transport}:{
 function EvidencePane({detail}:{detail:RecoveryDetail}) {
   const i=detail.incident;
   return <article className="recovery-evidence" aria-label="Incident evidence">
-    <div className="recovery-breadcrumb"><span className="recovery-kicker">01 / Incident</span><code>{i.repositoryName} / #{i.workflowRunId}</code></div>
+    <div className="recovery-breadcrumb"><span className="recovery-kicker">Incident record</span><code>{i.repositoryName} / #{i.workflowRunId}</code></div>
     <div className="recovery-title"><div><h2 id="recovery-selected-heading" tabIndex={-1}>{i.workflowName??"Workflow run"}</h2><p>Run #{i.workflowRunId} · signed event attempt {i.workflowRunAttempt??"unavailable"} · branch {i.branch??"unavailable"}</p><small>Exact evidence attempt {i.evidenceRunAttempt??"unavailable"} · failed job IDs {i.failedJobIds?.join(", ")||"unavailable"}. No guess is made.</small></div>{badge(i)}</div>
     <div className={"recovery-brief "+applicability(i).tone}><span className="recovery-kicker">{pretty(i.evidenceStrength)} evidence · {pretty(i.status)}</span><h3>Recorded assessment</h3><p>{i.diagnosisSummary??"Evidence has not established a diagnosis."}</p><p><strong>Limitations:</strong> {i.incomplete?"Collection incomplete. ":""}{i.limitations?.length?i.limitations.join("; "):"No limitations recorded; this is not proof of completeness."}</p></div>
     <h3 className="recovery-section-title">Immutable revision comparison <small>Recorded evidence</small></h3>
@@ -143,11 +143,11 @@ export function RecoveryDeskContent({userId,ready,getToken,transport=liveTranspo
   const viewed=ready&&!feed.isFetching&&!feed.isError&&selectedId&&!detail.isFetching&&!detail.isError&&detail.data&&detail.data.accountId===userId&&detail.data.incident.id===selectedId?detail.data:null;
   useEffect(()=>{if(viewed&&incidentId)document.getElementById("recovery-selected-heading")?.focus({preventScroll:true});},[viewed,incidentId]);
   function refresh(){void queryClient.invalidateQueries({queryKey:["recovery-feed",userId]});void queryClient.invalidateQueries({queryKey:["recovery-detail",userId]})}
-  return <main className="recovery-desk h-full overflow-y-auto bg-background"><header className="recovery-header"><div><span className="recovery-kicker">Base64 Ops / CI operations{fixture?" · Synthetic QA fixture":""}</span><h1>Recovery Desk</h1><p>Decide what needs attention before proposing a repair.</p></div><div className="recovery-header-actions"><div><strong>{feed.isFetching?"Checking authorization…":feed.isError?"Access not verified":feed.data?"Authorization checked":"Not connected"}</strong><small>{feed.data&&!feed.isError&&!feed.isFetching?time(feed.data.authorizationCheckedAt):"No retained evidence displayed"}</small></div><Button variant="outline" disabled={!ready||feed.isFetching} onClick={refresh}>Refresh evidence</Button>{allowSetup&&<Button variant="ghost" onClick={()=>setSetup(v=>!v)} aria-expanded={setup}>Configure intake</Button>}</div></header>
+  return <main className="recovery-desk h-full overflow-y-auto bg-background"><header className="recovery-header"><div><span className="recovery-kicker">Base64 Ops / CI operations{fixture?" · Synthetic QA fixture":""}</span><h1>Recovery Desk</h1><p>Triage failed runs against their exact revisions.</p></div><div className="recovery-header-actions"><div><strong>{feed.isFetching?"Checking authorization…":feed.isError?"Access not verified":feed.data?"Authorization checked":"Not connected"}</strong><small>{feed.data&&!feed.isError&&!feed.isFetching?time(feed.data.authorizationCheckedAt):"No retained evidence displayed"}</small></div><Button variant="outline" disabled={!ready||feed.isFetching} onClick={refresh}>Refresh evidence</Button>{allowSetup&&<Button variant="ghost" onClick={()=>setSetup(v=>!v)} aria-expanded={setup}>Configure intake</Button>}</div></header>
     {setup&&ready&&!feed.isFetching&&!feed.isError&&feed.data?.accountId===userId&&<section className="recovery-setup"><p>Existing repository automation settings control signed webhook intake. Refresh does not rerun CI or start another investigation.</p><AutomationSettingsPanel key={userId??"none"} recoveryScope={feed.data?.authorizedRepositoryUrls??[]}/></section>}
     {!ready||feed.isFetching?<div className="recovery-message" role="status">Checking current account and repository authorization. No cached incident evidence is shown.</div>:feed.isError?<div className="recovery-message" role="alert">{resultError(feed.error)} <Button variant="outline" onClick={refresh}>Retry</Button></div>:
       <div className="recovery-grid"><aside className="recovery-inbox" aria-label="Latest CI attention"><div className="recovery-kicker">Latest recorded / {incidents.length} loaded</div><h2>CI attention</h2><p>Latest recorded webhook incidents; filter by repository and disposition.</p>
-      <label htmlFor="recovery-repo">Repository</label><select id="recovery-repo" value={repo} onChange={e=>{setRepo(e.target.value);clearDeepLink()}}><option value="all">All authorized intake repositories</option>{feed.data?.repositories.map(r=><option key={r.id} value={r.id}>{r.name} · {r.intakeEnabled?"enabled":"disabled"}</option>)}</select>
+      <label htmlFor="recovery-repo">Repository</label><select id="recovery-repo" value={repo} onChange={e=>{setRepo(e.target.value);clearDeepLink()}}><option value="all">All authorized repos</option>{feed.data?.repositories.map(r=><option key={r.id} value={r.id}>{r.name} · {r.intakeEnabled?"enabled":"disabled"}</option>)}</select>
       <Input aria-label="Find incident" placeholder="Search repo, run or SHA" value={search} onChange={e=>{setSearch(e.target.value);clearDeepLink()}} className="mt-3"/>
       <div className="recovery-filter">{[["attention","Attention"],["all","All"],["historical","Historical"],["unknown","Unknown"]].map(([v,l])=><button key={v} aria-pressed={filter===v} onClick={()=>{setFilter(v);clearDeepLink()}}>{l}</button>)}</div>
       <div aria-live="polite" className="recovery-kicker">{visible.length} matching</div><nav aria-label="Incident queue">

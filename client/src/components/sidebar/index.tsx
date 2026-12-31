@@ -1,5 +1,4 @@
-import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarTrigger, useSidebar } from '../ui/sidebar'
-import Logo from '../logo'
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, useSidebar } from '../ui/sidebar'
 import NavItems from './navitems'
 import ChatSessions from './chat-sessions'
 import { useUser, useClerk } from '@clerk/clerk-react'
@@ -8,7 +7,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar'
 import { Button } from '../ui/button'
-import { Activity, BookOpen, BotMessageSquare, Code2, FileCheck2, FileSearch, History, LogOut, Network } from 'lucide-react'
+import { Workflow, Activity, BookOpen, BotMessageSquare, Code2, FileCheck2, FileSearch, History, LogOut, Network } from 'lucide-react'
 import { ModeToggle } from '../mode-toggle'
 import { useState } from 'react'
 import SessionSearchDialog from './session-search-dialog'
@@ -62,10 +61,7 @@ const AppSidebar = () => {
 
   return (
     <Sidebar collapsible='icon' className='app-sidebar-shell border-r border-sidebar-border'>
-      <SidebarHeader className="w-full mb-2 flex flex-row items-center justify-between py-3! pb-0! pl-3">
-        <Logo showText={state === "expanded"} />
-        <SidebarTrigger className="hidden md:flex -m-2 mb-0" />
-      </SidebarHeader>
+      <SidebarHeader className="flight-sidebar-brand"><Link to="/" className="flight-sidebar-logo" aria-label="Base64 Ops studio"><span><Workflow size={20}/></span>{state==="expanded"&&<strong>base64<span>/ops</span></strong>}</Link></SidebarHeader>
 
       <SidebarContent className='flex gap-0 px-0 pb-3'>
         <NavItems onSearchClick={() => setSearchOpen(true)} />

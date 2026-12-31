@@ -31,6 +31,9 @@ try {
    const errors=[];
    page.on("pageerror",err=>errors.push(err.message));
    await page.goto(baseUrl,{waitUntil:"domcontentloaded",timeout:30000});
+   await page.getByRole("heading",{name:"CI Flight Recorder."}).waitFor({state:"visible"});
+   assert.equal(await page.getByRole("link",{name:"Recovery desk",exact:true}).getAttribute("href"),"/incidents");
+   await page.screenshot({path:join(artifacts,`flight-recorder-first-screen-${width}.png`),animations:"disabled"});
    const panel=page.locator(".ws-dependency-plan");
    const summary=panel.locator("summary");
    await summary.waitFor({state:"visible",timeout:30000});
@@ -66,6 +69,10 @@ try {
    await page.getByRole("combobox",{name:"To",exact:true}).selectOption("lint");
    await page.getByRole("button",{name:"Connect",exact:true}).click();
    await panel.getByText("After Lint, Test suite",{exact:true}).waitFor({state:"visible"});
+   // The new public first screen retains the actual simulator and result states.
+   await page.getByRole("button",{name:"Simulate run",exact:true}).click();
+   await page.getByRole("button",{name:"Event stream",exact:true}).waitFor({state:"visible"});
+   assert.equal(await page.getByRole("button",{name:"Event stream",exact:true}).getAttribute("aria-pressed"),"true");
    // Collapsing by keyboard hides the result and never requires a network request.
    await summary.focus();
    await summary.press("Enter");
