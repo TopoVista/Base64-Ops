@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {applyPatch} from "diff";
 import {SAMPLE,SAMPLE_ID,inspect,addDependency,digest} from "../src/pages/workflow-studio/source-graph.ts";
 let count=0;const check=(fn)=>{fn();count++};
 const baseline=inspect(SAMPLE);
@@ -36,4 +37,5 @@ check(()=>assert.throws(()=>addDependency(multiline,"lint","build",SAMPLE_ID),/O
 check(()=>assert.throws(()=>inspect("x".repeat(65537))));
 check(()=>assert.notEqual(diff.candidate,SAMPLE));
 assert.notEqual(await digest(SAMPLE),await digest(diff.candidate));count++;
+for(const original of [SAMPLE,crlf]){const result=addDependency(original,"lint","test",SAMPLE_ID);check(()=>assert.equal(applyPatch(original,result.patch),result.candidate));}
 console.log("Source graph: "+count+" assertions passed.");
