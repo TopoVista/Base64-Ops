@@ -88,6 +88,18 @@ class LexicalGenerationStore:
         if state not in {"reserved", "staging", "ready", "empty"}:
             raise GenerationIntegrityError("Unknown manifest state")
         requested_revision = row.get("requestedRevision")
+        request_kind = row.get("requestKind")
+        # New reservations carry an explicit independent kind, so Mongo's
+        # missing/null equality cannot silently turn a bound operation unbound.
+        if "requestKind" not in row:
+            if "requestedRevision" in row:
+                raise GenerationIntegrityError("Missing request kind for revision marker")
+            # Historical unmarked rows cannot attest their original request kind.
+        elif request_kind == "revision_bound":
+            if requested_revision is None:
+                raise GenerationIntegrityError("Bound request revision marker is missing or null")
+        elif request_kind != "legacy_unbound" or requested_revision is not None:
+            raise GenerationIntegrityError("Invalid request kind or revision marker")
         if requested_revision is not None:
             try:
                 validate_revision(requested_revision)
@@ -123,10 +135,11 @@ class LexicalGenerationStore:
             return None
         if any(row.get(key) != value for key, value in scope.fields().items()):
             raise GenerationConflict("Request ID is already bound to a different scope")
+        receipt = self._receipt(row)
         if row.get("requestedRevision") != requested_revision:
             raise GenerationConflict("Request ID is already bound to a different revision contract")
         # A duplicate can read the receipt but can never recover the write permit.
-        return Reservation(self._receipt(row), None)
+        return Reservation(receipt, None)
 
     async def reserve(
         self, scope: GenerationScope, request_id: str, *, requested_revision: str | None = None
@@ -155,6 +168,7 @@ class LexicalGenerationStore:
             "slot": slot,
             "state": "reserved",
             "active": True,
+            "requestKind": "revision_bound" if requested_revision is not None else "legacy_unbound",
             "writerToken": token,
             "createdAt": now,
             "updatedAt": now,
@@ -235,6 +249,7 @@ class LexicalGenerationStore:
             "generationId": permit.generation_id,
             "writerToken": permit.token,
             "requestedRevision": permit.requested_revision,
+            "requestKind": "revision_bound" if permit.requested_revision is not None else "legacy_unbound",
             "active": True,
         }
         now = utc_now()
