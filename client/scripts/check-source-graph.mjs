@@ -100,3 +100,6 @@ check(()=>assert.deepEqual(addJob.changes.map(c=>[c.id,c.kind]),[["docs","added"
 const removedJob=await compareWorkflows(snap(extra),snap(SAMPLE));
 check(()=>assert.deepEqual(removedJob.changes.map(c=>[c.id,c.kind]),[["docs","removed"]]));
 console.log("Source graph and read-only comparison: "+count+" assertions passed.");
+
+// Original collaborator bank: static strings only, no workflow execution.
+await import("./check-collaborator-fixtures.mjs");
