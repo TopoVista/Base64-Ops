@@ -320,6 +320,15 @@ async def _fetch_repositories(user_id: str) -> list[dict[str, Any]]:
     ]
 
 
+async def list_current_repositories(user_id: str) -> list[dict[str, Any]]:
+    """Read current repository authorization without using the metadata cache.
+
+    The Recovery Desk does not expose retained incident evidence when GitHub
+    denies access or the authorization check is unavailable.
+    """
+    return await _fetch_repositories(user_id)
+
+
 async def list_repositories(user_id: str) -> list[dict[str, Any]]:
     """Return a short-lived metadata cache, otherwise fetch GitHub once.
 

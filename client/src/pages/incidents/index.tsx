@@ -123,40 +123,43 @@ function IncidentListItem({ incident }: { incident: IncidentRecord }) {
   );
 }
 
-function AutomationSettingsPanel() {
+function AutomationSettingsPanel({ recoveryScope }: {recoveryScope?:string[]} = {}) {
+  const { userId } = useAuth();
   const { data: sessionsData, isPending: sessionsPending } = useQuery({
-    queryKey: ["sessions", "incident-automation"],
+    queryKey: ["sessions", "incident-automation", userId],
     queryFn: getUserSessions,
     staleTime: 30_000,
   });
-  const sessions = sessionsData?.sessions ?? EMPTY_SESSIONS;
+  const allSessions = sessionsData?.sessions ?? EMPTY_SESSIONS;
+  const sessions = useMemo(()=>recoveryScope?allSessions.filter(x=>recoveryScope.includes(x.repoUrl)):allSessions,[allSessions,recoveryScope]);
   const [selectedSlugId, setSelectedSlugId] = useState("");
   const selectedSession = sessions.find((session) => session.slugId === selectedSlugId);
   const automationQuery = useQuery({
-    queryKey: ["incident-automation", selectedSlugId],
+    queryKey: ["incident-automation", selectedSlugId, userId],
     queryFn: () => getRepositoryAutomationSettings(selectedSlugId),
-    enabled: Boolean(selectedSlugId),
+    enabled: Boolean(selectedSession),
     staleTime: 20_000,
   });
   const candidateVerificationQuery = useQuery({
-    queryKey: ["candidate-verification-settings", selectedSlugId],
+    queryKey: ["candidate-verification-settings", selectedSlugId, userId],
     queryFn: () => getCandidateVerificationSettings(selectedSlugId),
-    enabled: Boolean(selectedSlugId),
+    enabled: Boolean(selectedSession),
     staleTime: 20_000,
   });
   const preventionRulesQuery = useQuery({
-    queryKey: ["prevention-rules", selectedSlugId],
+    queryKey: ["prevention-rules", selectedSlugId, userId],
     queryFn: () => getPreventionRules(selectedSlugId),
-    enabled: Boolean(selectedSlugId),
+    enabled: Boolean(selectedSession)&&!recoveryScope,
     staleTime: 20_000,
   });
   const fleetIntelligenceQuery = useQuery({
-    queryKey: ["fleet-intelligence"],
+    queryKey: ["fleet-intelligence", userId],
     queryFn: getFleetIntelligence,
+    enabled: !recoveryScope,
     staleTime: 30_000,
   });
   const capabilitiesQuery = useQuery({
-    queryKey: ["system-capabilities"],
+    queryKey: ["system-capabilities", userId],
     queryFn: () => getSystemCapabilities<{
       github?: {
         candidate_verification?: { configured?: boolean; unavailable_reason?: string | null };
@@ -177,7 +180,7 @@ function AutomationSettingsPanel() {
   );
 
   useEffect(() => {
-    if (!selectedSlugId && sessions.length) setSelectedSlugId(sessions[0].slugId);
+    if ((!selectedSlugId || !sessions.some(s=>s.slugId===selectedSlugId)) && sessions.length) setSelectedSlugId(sessions[0].slugId);
   }, [selectedSlugId, sessions]);
 
   useEffect(() => {
@@ -238,7 +241,7 @@ function AutomationSettingsPanel() {
         className="mt-5 grid gap-4 lg:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (selectedSlugId) save.mutate();
+          if (selectedSession) save.mutate();
         }}
       >
         <label className="grid gap-1.5 text-sm font-medium">
@@ -294,7 +297,7 @@ function AutomationSettingsPanel() {
           </span>
         </label>
         <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
-          <Button type="submit" disabled={!selectedSlugId || save.isPending}>
+          <Button type="submit" disabled={!selectedSession || save.isPending}>
             {save.isPending ? "Saving…" : "Save automation settings"}
           </Button>
           {selectedSession ? <span className="text-xs text-muted-foreground">Settings are bound to {selectedSession.repoName}; repository identity is verified server-side.</span> : null}
@@ -321,7 +324,7 @@ function AutomationSettingsPanel() {
           className="mt-4 grid gap-4 lg:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (selectedSlugId) saveCandidateVerification.mutate();
+            if (selectedSession) saveCandidateVerification.mutate();
           }}
         >
           <label className="flex min-h-9 items-center gap-3 rounded-md border border-input bg-background px-3 text-sm lg:col-span-2">
@@ -356,7 +359,7 @@ function AutomationSettingsPanel() {
             <span className="text-xs font-normal leading-5 text-muted-foreground">Only a repository-owned <code>.github/workflows/*.yml</code> file is accepted. Its <code>run:</code> fields are never used as Base64 commands.</span>
           </label>
           <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
-            <Button type="submit" disabled={!selectedSlugId || saveCandidateVerification.isPending || !candidateVerificationConfigured}>
+            <Button type="submit" disabled={!selectedSession || saveCandidateVerification.isPending || !candidateVerificationConfigured}>
               {saveCandidateVerification.isPending ? "Saving…" : "Save candidate verification"}
             </Button>
             {candidateVerificationQuery.data?.enabled ? <span className="text-xs text-muted-foreground">Bound to {candidateVerificationQuery.data.repository_full_name ?? selectedSession?.repoName} · {candidateVerificationQuery.data.workflow_path}</span> : null}
@@ -365,7 +368,7 @@ function AutomationSettingsPanel() {
           </div>
         </form>
       </section>
-      <section className="mt-6 border-t border-border pt-5" aria-labelledby="prevention-rules-heading">
+      {!recoveryScope&&<section className="mt-6 border-t border-border pt-5" aria-labelledby="prevention-rules-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 id="prevention-rules-heading" className="font-semibold">Recurring-pattern advisories</h3>
@@ -424,8 +427,8 @@ function AutomationSettingsPanel() {
             </div>
           ))}
         </div>
-      </section>
-      <section className="mt-6 border-t border-border pt-5" aria-labelledby="fleet-intelligence-heading">
+      </section>}
+      {!recoveryScope&&<section className="mt-6 border-t border-border pt-5" aria-labelledby="fleet-intelligence-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 id="fleet-intelligence-heading" className="font-semibold">Fleet intelligence</h3>
@@ -448,7 +451,7 @@ function AutomationSettingsPanel() {
             </article>
           ))}</div> : <p className="mt-3 rounded-md border border-dashed border-border px-3 py-3 text-sm leading-6 text-muted-foreground">No bounded cross-incident correlations have been observed yet. New evidence will remain scoped to your tenant.</p>;
         })() : null}
-      </section>
+      </section>}
     </section>
   );
 }
@@ -623,4 +626,4 @@ function IncidentDetail() {
   );
 }
 
-export { IncidentInbox, IncidentDetail };
+export { IncidentInbox, IncidentDetail, AutomationSettingsPanel };

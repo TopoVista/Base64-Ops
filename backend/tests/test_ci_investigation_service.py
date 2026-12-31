@@ -414,3 +414,52 @@ async def test_unscoped_ci_editor_target_cannot_fall_back_to_another_patch_file(
     assert result["action"]["risk"] == "safe"
     assert "selected CI file" in result["action"]["summary"]
     assert "delivery_plan" not in result
+
+
+@pytest.mark.asyncio
+async def test_exact_signed_attempt_provider_mismatch_never_reads_logs():
+    class WrongAttempt(FakeActions):
+        async def get_workflow_run(self, **kwargs):
+            assert kwargs["run_attempt"] == 2
+            run = await super().get_workflow_run()
+            return run.model_copy(update={"run_attempt": 3})
+
+        async def get_failed_jobs(self, **kwargs):
+            pytest.fail("Wrong attempt must not read jobs")
+
+    service = CIInvestigationService(actions=WrongAttempt(), workspace=FakeWorkspace(), changes=FakeChanges())
+    service.evidence = FakeEvidence()
+    context = await service.investigate_actions_run(
+        user_id="user-a", repository_id="owner/repo", run_id=842, session={"_id":"session-a"},
+        graph_run_id="run-a", run_attempt=2, expected_head_sha="failed-sha",
+    )
+    assert context.incomplete
+    assert context.run_attempt is None
+    assert not context.evidence_ids
+    assert "different revision or attempt" in context.limitations[0]
+
+
+@pytest.mark.asyncio
+async def test_exact_attempt_read_uses_attempt_endpoints(monkeypatch):
+    from app.git.actions import GitHubActionsAdapter
+    from app.services import github_service
+
+    paths = []
+
+    async def fake_api(user_id, method, path, **kwargs):
+        assert method == "GET"
+        paths.append(path)
+        if path.endswith("/jobs"):
+            return {"jobs": [{"id": 17, "name": "build", "conclusion": "failure"}]}
+        return {"id": 842, "run_attempt": 2, "head_sha": "failed-sha"}
+
+    monkeypatch.setattr(github_service, "github_api", fake_api)
+    adapter = GitHubActionsAdapter()
+    run = await adapter.get_workflow_run(user_id="user-a", repository_id="owner/repo", run_id=842, run_attempt=2)
+    jobs = await adapter.get_failed_jobs(user_id="user-a", repository_id="owner/repo", run_id=842, run_attempt=2)
+    assert run.run_attempt == 2
+    assert jobs[0].id == 17
+    assert paths == [
+        "/repos/owner/repo/actions/runs/842/attempts/2",
+        "/repos/owner/repo/actions/runs/842/attempts/2/jobs",
+    ]

@@ -211,6 +211,10 @@ async def test_incident_export_scopes_evidence_to_the_incident_tenant_and_sessio
         lambda: SimpleNamespace(incidents=_Incidents(), evidence=evidence),
     )
 
+    async def authorized(user_id, incident_id):
+        return await incident_routes.get_db().incidents.find_one({"_id": incident_id, "userId": user_id}), {}
+
+    monkeypatch.setattr(incident_routes, "authorized_incident", authorized)
     response = await incident_routes.export_incident("inc_1", format="json", user={"_id": "user_a"})
     body = json.loads(response.body)
     assert evidence.query == {"id": {"$in": ["evd_1"]}, "userId": "user_a", "sessionId": "ses_1"}
@@ -394,6 +398,10 @@ async def test_incident_feedback_is_tenant_scoped_redacted_and_not_a_diagnosis_m
     records = _Incidents()
     monkeypatch.setattr(incident_routes, "get_db", lambda: SimpleNamespace(incidents=records))
 
+    async def authorized(user_id, incident_id):
+        return await incident_routes.get_db().incidents.find_one({"_id": incident_id, "userId": user_id}), {}
+
+    monkeypatch.setattr(incident_routes, "authorized_incident", authorized)
     response = await incident_routes.submit_incident_feedback(
         "inc_1",
         IncidentFeedbackRequest(disposition="incorrect", correction="Authorization: Bearer feedback-secret"),
@@ -500,6 +508,10 @@ async def test_incorrect_incident_feedback_records_redacted_user_correction_memo
     monkeypatch.setattr(incident_routes, "PreventionRuleService", _Rules)
     monkeypatch.setattr(incident_routes, "MemoryService", lambda: memory)
 
+    async def authorized(user_id, incident_id):
+        return await incident_routes.get_db().incidents.find_one({"_id": incident_id, "userId": user_id}), {}
+
+    monkeypatch.setattr(incident_routes, "authorized_incident", authorized)
     await incident_routes.submit_incident_feedback(
         "inc_1",
         IncidentFeedbackRequest(disposition="incorrect", correction="Authorization: Bearer feedback-secret"),

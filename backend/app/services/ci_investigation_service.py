@@ -62,16 +62,33 @@ class CIInvestigationService:
         graph_run_id: str,
         current_head_sha: str | None = None,
         repo_path: Path | None = None,
+        run_attempt: int | None = None,
+        expected_head_sha: str | None = None,
     ) -> CIInvestigationContext:
-        run = await self.actions.get_workflow_run(
-            user_id=user_id, repository_id=repository_id, run_id=run_id
-        )
+        try:
+            run = await self.actions.get_workflow_run(
+                user_id=user_id, repository_id=repository_id, run_id=run_id, run_attempt=run_attempt
+            )
+        except Exception:
+            if run_attempt is None:
+                raise
+            run = None
         if run is None:
             return CIInvestigationContext(
-                run_id=run_id, head_sha="", incomplete=True, limitations=["Workflow run was unavailable."]
+                run_id=run_id, head_sha=expected_head_sha or "", incomplete=True,
+                limitations=["Requested workflow run or exact attempt was unavailable."]
             )
 
+        if (expected_head_sha and run.head_sha != expected_head_sha) or (
+            run_attempt is not None and run.run_attempt != run_attempt
+        ):
+            return CIInvestigationContext(
+                run_id=run_id, head_sha=expected_head_sha or "", incomplete=True,
+                limitations=["Provider returned a different revision or attempt; no logs were read."],
+            )
         limitations: list[str] = []
+        if expected_head_sha and run_attempt is None:
+            limitations.append("Original webhook attempt was unavailable; latest attempt is not the signed attempt.")
         try:
             workflow_path = await self.actions.resolve_workflow_path(
                 user_id=user_id, repository_id=repository_id, run=run
@@ -84,9 +101,17 @@ class CIInvestigationService:
                 limitations.append("Unable to identify the workflow definition for the selected run.")
         elif workflow_path != run.workflow_path:
             run = run.model_copy(update={"workflow_path": workflow_path})
-        jobs = await self.actions.get_failed_jobs(
-            user_id=user_id, repository_id=repository_id, run_id=run.id
-        )
+        try:
+            jobs = await self.actions.get_failed_jobs(
+                user_id=user_id, repository_id=repository_id, run_id=run.id, run_attempt=run_attempt
+            )
+        except Exception:
+            if run_attempt is None:
+                raise
+            return CIInvestigationContext(
+                run_id=run.id, head_sha=run.head_sha, run_attempt=run_attempt, incomplete=True,
+                limitations=["Jobs for the exact workflow attempt were unavailable; no latest-attempt fallback."],
+            )
         sources: list[dict[str, Any]] = []
         categories = set()
         path_hints: list[str] = []
@@ -118,6 +143,7 @@ class CIInvestigationService:
                             "sourceTimestamp": job.completed_at,
                         "metadata": {
                             "workflow_run_id": run.id,
+                            "workflow_run_attempt": run_attempt,
                             "workflow_name": run.workflow_name,
                             "workflow_path": run.workflow_path,
                             "job_id": job.id,
@@ -377,6 +403,7 @@ class CIInvestigationService:
                 changed_file_evidence_ids = [record["id"] for record in changed_records]
         return CIInvestigationContext(
             run_id=run.id,
+            run_attempt=run_attempt,
             workflow_name=run.workflow_name,
             workflow_path=run.workflow_path,
             event=run.event,

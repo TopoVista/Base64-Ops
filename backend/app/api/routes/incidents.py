@@ -38,6 +38,17 @@ from app.services.incident_reminder import (
 from app.services.incident_service import GitHubWebhookService
 from app.services.organization_incident_graph_service import OrganizationIncidentGraphService
 from app.services.prevention_rule_service import PreventionRuleService
+from app.services.recovery_service import (
+    RecoveryDecisionRequest,
+    append_decision,
+    authorized_incident,
+    current_head_observation,
+    current_repository_ids,
+    decision_view,
+    decision_view_with_head,
+    handoff_markdown,
+    recovery_export,
+)
 from app.services.redaction_service import RedactionService
 from app.utils.datetime import utc_now
 
@@ -82,6 +93,9 @@ def _incident_response(document: dict) -> dict:
         "repositoryId",
         "repositoryName",
         "workflowRunId",
+        "workflowRunAttempt",
+        "evidenceRunAttempt",
+        "failedJobIds",
         "workflowName",
         "workflowPath",
         "branch",
@@ -412,9 +426,11 @@ async def rollback_prevention_rule(
 async def list_incidents(
     limit: int = Query(default=30, ge=1, le=100), user: dict = Depends(get_current_user)
 ) -> dict:
+    repositories = await current_repository_ids(str(user["_id"]))
     cursor = (
         get_db()
-        .incidents.find({"userId": user["_id"], "isGroupRoot": {"$ne": False}})
+        .incidents.find({"userId": user["_id"], "repositoryId": {"$in": list(repositories)},
+                         "isGroupRoot": {"$ne": False}})
         .sort("updatedAt", -1)
         .limit(limit)
     )
@@ -471,20 +487,108 @@ async def refresh_candidate_verification_run(
     )
 
 
+@router.get("/recovery")
+async def recovery_feed(
+    response: Response, limit: int = Query(default=100, ge=1, le=100),
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Daily attention feed, only for repositories freshly authorized by GitHub."""
+    user_id = str(user["_id"])
+    repositories = await current_repository_ids(user_id)
+    db = get_db()
+    # Existing opt-in configuration is the source of intake scope.
+    settings = await db.repository_automation_settings.find({
+        "userId": user_id, "repositoryId": {"$in": list(repositories)},
+    }).limit(100).to_list(100)
+    configured = {}
+    for setting in settings:
+        repo_id = str(setting["repositoryId"])
+        if repo_id not in repositories:
+            continue
+        item = configured.setdefault(repo_id, {
+            "id": repo_id, "name": repositories[repo_id].get("fullName", "Repository"),
+            "intakeEnabled": False,
+        })
+        item["intakeEnabled"] = item["intakeEnabled"] or bool(setting.get("enabled"))
+    records = []
+    if configured:
+        cursor = db.incidents.find({
+            "userId": user_id, "repositoryId": {"$in": list(configured)},
+            "isGroupRoot": {"$ne": False},
+        }).sort("updatedAt", -1).limit(limit)
+        async for record in cursor:
+            view = decision_view(record)
+            records.append({
+                **_incident_response(record),
+                "recovery": {key: value for key, value in view.items() if key != "history"},
+            })
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "accountId": user.get("clerkId"),
+        "repositories": sorted(configured.values(), key=lambda repo: repo["name"]),
+        "authorizedRepositoryUrls": [str(r["cloneUrl"]) for r in repositories.values() if r.get("cloneUrl")],
+        "incidents": records,
+        "authorizationCheckedAt": utc_now(),
+        "limit": limit,
+        "source": "persisted_webhook_incidents",
+    }
+
+
+@router.get("/recovery/{incident_id}")
+async def recovery_detail(incident_id: str, response: Response, user: dict = Depends(get_current_user)) -> dict:
+    user_id = str(user["_id"])
+    incident, session = await authorized_incident(user_id, incident_id)
+    head = await current_head_observation(user_id, incident, session)
+    export = await recovery_export(user_id, incident)
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "accountId": user.get("clerkId"),
+        "incident": _incident_response(incident),
+        "recovery": decision_view_with_head(incident, head),
+        "headObservation": head,
+        "evidence": export["evidence"],
+        "sessionSlug": session.get("slugId"),
+        "authorizationCheckedAt": utc_now(),
+    }
+
+
+@router.put("/recovery/{incident_id}/decision")
+async def recovery_decision(
+    incident_id: str, payload: RecoveryDecisionRequest, response: Response,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    """Record an exact-snapshot human disposition, not a patch approval."""
+    user_id = str(user["_id"])
+    incident, session = await authorized_incident(user_id, incident_id)
+    head = await current_head_observation(user_id, incident, session)
+    if payload.decision not in decision_view_with_head(incident, head)["availableDecisions"]:
+        raise HTTPException(status_code=409, detail="Current HEAD could not be matched to recorded evidence.")
+    view = await append_decision(user_id, incident, payload)
+    response.headers["Cache-Control"] = "no-store"
+    return {"accountId": user.get("clerkId"), "incidentId": incident_id, "recovery": view}
+
+
+@router.get("/recovery/{incident_id}/handoff")
+async def recovery_handoff(incident_id: str, user: dict = Depends(get_current_user)) -> Response:
+    incident, session = await authorized_incident(str(user["_id"]), incident_id)
+    head = await current_head_observation(str(user["_id"]), incident, session)
+    export = await recovery_export(str(user["_id"]), incident)
+    return PlainTextResponse(
+        handoff_markdown(incident, export, head), media_type="text/markdown; charset=utf-8",
+        headers={"Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="recovery-handoff.md"'},
+    )
+
+
 @router.get("/{incident_id}")
 async def get_incident(incident_id: str, user: dict = Depends(get_current_user)) -> dict:
-    incident = await get_db().incidents.find_one({"_id": incident_id, "userId": user["_id"]})
-    if not incident:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
+    incident, _session = await authorized_incident(str(user["_id"]), incident_id)
     return {**_incident_response(incident), "accountId": user.get("clerkId")}
 
 
 async def _review_reminder_plan(incident_id, payload, user):
     # Read only the authenticated owner’s stored record. No evidence supplied by
     # the browser may upgrade its status or authorize a provider action.
-    incident = await get_db().incidents.find_one({"_id": incident_id, "userId": user["_id"]})
-    if not incident:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
+    incident, _session = await authorized_incident(str(user["_id"]), incident_id)
     try:
         return plan_reminder(incident=_incident_response(incident), owner=user, payload=payload)
     except ReminderConflict as exc:
@@ -529,6 +633,7 @@ async def submit_incident_feedback(
     modify an existing approval binding.
     """
 
+    await authorized_incident(str(user["_id"]), incident_id)
     correction = RedactionService().redact(payload.correction.strip())
     if payload.disposition == "incorrect" and len(correction) < 3:
         raise HTTPException(
@@ -600,9 +705,7 @@ async def export_incident(
 ) -> Response:
     """Export only redacted evidence that belongs to the requesting tenant."""
 
-    incident = await get_db().incidents.find_one({"_id": incident_id, "userId": user["_id"]})
-    if not incident:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
+    incident, _session = await authorized_incident(str(user["_id"]), incident_id)
     evidence_ids = incident_evidence_ids(incident)
     evidence = []
     if evidence_ids:
