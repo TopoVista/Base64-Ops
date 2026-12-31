@@ -5,10 +5,10 @@ import { Link, useLocation } from "react-router-dom";
 
 
 const navItems = [
-  { title: "Capacity planner", icon: CalendarRange, href: PROTECTED_ROUTES.PLANNER },
-  { title: "Release reconciliation", icon: ClipboardListIcon, href: PROTECTED_ROUTES.RELEASE_DESK },
-  { title: "Incident Inbox", icon: SirenIcon, href: PROTECTED_ROUTES.INCIDENTS },
+  { title: "Recovery desk", icon: SirenIcon, href: PROTECTED_ROUTES.INCIDENTS },
   { title: "New operation", icon: PlusIcon, href: PROTECTED_ROUTES.NEW },
+  { title: "Release reconciliation", icon: ClipboardListIcon, href: PROTECTED_ROUTES.RELEASE_DESK },
+  { title: "Capacity planning", icon: CalendarRange, href: PROTECTED_ROUTES.PLANNER },
   { title: "How to use Base64", icon: BookOpenIcon, href: PUBLIC_ROUTES.GUIDE },
   { title: "Usage & billing", icon: CreditCardIcon, href: PROTECTED_ROUTES.BILLING },
 ];
@@ -18,9 +18,9 @@ const navItems = [
 const NavItems = ({onSearchClick}:{onSearchClick:() => void}) => {
   const { pathname } = useLocation();
   return (
-    <SidebarGroup  className="px-2 pt-2">
+    <SidebarGroup  className="flight-nav px-2 pt-2">
       <SidebarGroupContent>
-        <SidebarMenu className="space-y-1.5">
+        <SidebarMenu className="space-y-1">
             {navItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton tooltip={item.title} isActive={pathname === item.href || pathname.startsWith(item.href + "/")} asChild>

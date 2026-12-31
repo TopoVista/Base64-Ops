@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ClerkProvider } from '@clerk/clerk-react'
 import './index.css'
+import './flight-shell.css'
 import App from './App.tsx'
 import { ThemeProvider } from './components/theme-provider.tsx'
 import { Toaster } from './components/ui/sonner.tsx'

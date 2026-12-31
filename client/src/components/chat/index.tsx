@@ -27,7 +27,6 @@ import {
   RadioTower,
   Search,
   ShieldAlert,
-  Sparkles,
   Terminal,
   User,
   XCircle,
@@ -61,30 +60,7 @@ type SelectedRepo = {
 const EMPTY_MESSAGES: AgentMessage[] = [];
 
 const EmptyState = () => (
-  <div className="mx-auto flex max-w-3xl flex-1 flex-col items-center justify-center px-6 py-16 text-center">
-    <div className="mb-6 rounded-full border border-cyan-300/30 bg-cyan-300/10 p-4 text-cyan-200 shadow-2xl shadow-cyan-950/40">
-      <RadioTower className="size-8" />
-    </div>
-    <h1 className="bg-gradient-to-br from-white via-zinc-200 to-cyan-200 bg-clip-text text-4xl font-semibold tracking-tight text-transparent md:text-6xl">
-      DevOps command center for your codebase
-    </h1>
-    <p className="mt-5 max-w-2xl text-base leading-7 text-zinc-400">
-      Select a GitHub repo, index the code and runbooks, then ask the LangGraph agent to inspect,
-      diagnose, or prepare approved changes.
-    </p>
-    <div className="mt-6 grid w-full gap-3 text-left md:grid-cols-3">
-      {[
-        ["Evidence first", "Answers cite repository files, CI output, and runbooks."],
-        ["Approval gated", "Risky writes, pushes, and ops wait for you."],
-        ["CI aware", "Separates failed-run evidence from the current branch."],
-      ].map(([title, body]) => (
-        <div key={title} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-          <p className="text-sm font-semibold text-zinc-100">{title}</p>
-          <p className="mt-1 text-xs leading-5 text-zinc-500">{body}</p>
-        </div>
-      ))}
-    </div>
-  </div>
+  <div className="flight-start"><div className="flight-start-main"><RadioTower className="flight-start-icon" aria-hidden="true"/><h1>Begin an investigation.</h1><p>Select a GitHub repository below. Use evidence from the codebase, CI output and runbooks to understand a failure before reviewing any proposed changes.</p><Link to="/incidents" className="flight-start-link">Review existing failure evidence <ExternalLink size={15}/></Link></div><ol className="flight-start-sequence"><li><span>1</span><div><strong>Bind the repository</strong><p>Select a branch and index its source.</p></div></li><li><span>2</span><div><strong>Inspect the evidence</strong><p>Distinguish the failed revision from current HEAD.</p></div></li><li><span>3</span><div><strong>Review any proposed action</strong><p>Writes require explicit approval; collecting evidence is not verification.</p></div></li></ol></div>
 );
 
 const MessageBubble = ({ message }: { message: AgentMessage }) => {
@@ -523,16 +499,16 @@ const ChatInterface = ({
   };
 
   return (
-    <div className={cn("chat-interface flex min-h-0 w-full flex-col bg-background text-foreground", workspaceMode ? "h-full" : "h-[100dvh]", className)}>
+    <div className={cn("chat-interface flex min-h-0 w-full flex-col bg-background text-foreground", workspaceMode ? "h-full" : "h-full", className)}>
       {!workspaceMode ? <div className="border-b border-border bg-background/90 px-4 py-3 backdrop-blur-xl">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-3">
             <div className="rounded-2xl bg-primary/10 p-2 text-primary">
-              <Sparkles className="size-5" />
+              <Activity className="size-5" />
             </div>
             <div>
               <h2 className="text-base font-semibold text-foreground">{sessionTitle}</h2>
-              <p className="text-xs text-muted-foreground">LangGraph + RAG + approval-gated DevOps</p>
+              <p className="text-xs text-muted-foreground">Evidence-led repository investigation</p>
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
@@ -553,7 +529,7 @@ const ChatInterface = ({
 
       <div className={cn("grid min-h-0 flex-1 overflow-hidden", workspaceMode ? "grid-cols-1" : "grid-cols-1 xl:grid-cols-[minmax(0,1fr)_24rem]")}>
         <div className="relative flex min-h-0 flex-col overflow-hidden">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_10%,rgba(34,211,238,0.18),transparent_28%),radial-gradient(circle_at_80%_0%,rgba(99,102,241,0.14),transparent_22%)]" />
+
           <ScrollArea className="relative min-h-0 flex-1">
             <div className="mx-auto flex min-h-[calc(100dvh-13rem)] max-w-5xl flex-col gap-5 px-4 py-6">
               {messages.length === 0 ? <EmptyState /> : messages.map((message) => <MessageBubble key={message.id} message={message} />)}
