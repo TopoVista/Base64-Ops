@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
+const session = read('../src/pages/session/index.tsx');
+const chat = read('../src/components/chat/index.tsx');
+const inspector = read('../src/pages/dev/DevRunInspector.tsx');
+const auth = read('../src/components/chat/chat-input.tsx');
+const exportService = read('../../backend/app/services/incident_export_service.py');
+const recovery = read('../src/pages/incidents/recovery-desk.tsx');
+const ide = read('../src/components/ide-workspace.tsx');
+test('historical investigation revisions must not be labelled current remote SHA', () => {
+  assert.match(session, /Investigation revision \{shortSha\(repo\?\.commit_sha\)\}/);
+  assert.match(chat, /Investigation revision<\/span>.*repositoryContext.commit_sha/);
+  assert.match(session, /Remote HEAD: not verified · Index freshness: unknown/);
+  assert.doesNotMatch(session + chat + inspector + exportService, /Current SHA/);
+  assert.match(inspector, /Local checkout at investigation:/);
+  assert.match(exportService, /Local checkout at investigation:/);
+  assert.match(recovery, /Checkout at investigation/);
+  assert.match(ide, /Absent in recorded checkout/);
+  assert.doesNotMatch(recovery, /Observed current HEAD/);
+});
+test('index status and account link are historical unless separately verified', () => {
+  assert.match(session, /Last index status/);
+  assert.match(chat, /Last index ready for retrieval; remote freshness is not verified/);
+  assert.match(chat, /!isDemo && isGithubConnected/);
+  assert.match(chat, /GitHub previously linked · Repository listings may be cached; current access is not verified/);
+  assert.match(chat, /githubReposError \? "GitHub was previously linked; repository access could not be verified/);
+  assert.match(auth, /isGithubConnected && repoLoadError/);
+  assert.match(auth, /onClick=\{handleConnect\}/);
+  assert.doesNotMatch(session, /recreates an incomplete local workspace automatically/);
+});

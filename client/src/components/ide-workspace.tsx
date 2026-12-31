@@ -819,7 +819,7 @@ function CIBanner({ ci, relevantPaths, selectedPath, onJumpToFile, onGeneratePro
                 : !ciProposalAvailable ? "Collect CI evidence with “Repair latest failed CI” first." : undefined}>
               {generatingProposal
                 ? <><LoaderCircle className="size-3 animate-spin" /> Generating…</>
-                : <><Zap className="size-3" />{alreadyFixed ? "Already fixed on current HEAD" : ciProposalAvailable ? "Generate safe repair" : ci.incomplete ? "Actions logs unavailable" : "No CI evidence"}</>}
+                : <><Zap className="size-3" />{alreadyFixed ? "Absent in recorded checkout" : ciProposalAvailable ? "Generate safe repair" : ci.incomplete ? "Actions logs unavailable" : "No CI evidence"}</>}
             </button>
           )}
         </div>
