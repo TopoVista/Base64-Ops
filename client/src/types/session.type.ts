@@ -11,8 +11,9 @@ export type SessionRecord = {
   defaultBranch: string | null;
   branchName: string | null;
   repoInitializedAt?: string | null;
-  indexStatus?: "indexing" | "ready" | "empty" | "failed" | null;
+  indexStatus?: "queued" | "indexing" | "ready" | "empty" | "failed" | null;
   indexError?: string | null;
+  indexedAt?: string | null;
   // True means the server intentionally retained a bounded, usable subset of
   // a large repository rather than claiming complete retrieval coverage.
   indexTruncated?: boolean;

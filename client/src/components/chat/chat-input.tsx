@@ -41,6 +41,10 @@ type ChatInputProps = {
   ) => void;
   onReindex: () => void;
   isReindexing: boolean;
+  indexLocked?: boolean;
+  canStartIndex?: boolean;
+  canCheckIndex?: boolean;
+  onCheckIndex?: () => void;
   isSessionReady: boolean;
   indexStatusMessage?: string | null;
   isDemo?: boolean;
@@ -62,6 +66,10 @@ const ChatInput = ({
   onApprovalDecision,
   onReindex,
   isReindexing,
+  indexLocked=false,
+  canStartIndex=true,
+  canCheckIndex=false,
+  onCheckIndex,
   isSessionReady,
   indexStatusMessage,
   isDemo = false,
@@ -89,7 +97,7 @@ const ChatInput = ({
   };
 
   const handleSubmit = () => {
-    if (isDemo || !repo || isWorking || pendingApproval) return;
+    if (isDemo || !repo || isWorking || pendingApproval || indexLocked) return;
     const trimmed = value.trim();
     if (!trimmed) {
       toast.error("Tell the agent what to inspect or build first");
@@ -130,7 +138,7 @@ const ChatInput = ({
       ) : null}
 
       <div className="mx-auto flex max-w-5xl flex-col gap-3 rounded-3xl border border-border bg-card/80 p-3 shadow-2xl shadow-black/30">
-        {indexStatusMessage ? <p className="rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-2 text-xs text-amber-900 dark:border-amber-300/20 dark:bg-amber-300/5 dark:text-amber-100">{indexStatusMessage}</p> : null}
+        {indexStatusMessage ? <p role="status" className="rounded-xl border border-amber-300/40 bg-amber-300/10 px-3 py-2 text-xs text-amber-900 dark:border-amber-300/20 dark:bg-amber-300/5 dark:text-amber-100">{indexStatusMessage}</p> : null}
         <Textarea
           value={value}
           onChange={(event) => setValue(event.target.value)}
@@ -148,7 +156,7 @@ const ChatInput = ({
           <div className="flex flex-wrap items-center gap-2">
             {isGithubConnected ? (
               <>
-              <PromptInputSelect value={repo?.value ?? ""} onValueChange={onRepoChange} disabled={isFetchingRepos || repoOptions.length === 0}>
+              <PromptInputSelect value={repo?.value ?? ""} onValueChange={onRepoChange} disabled={indexLocked || isFetchingRepos || repoOptions.length === 0}>
                 <PromptInputSelectTrigger className="h-10 min-w-72 border-border bg-background text-foreground hover:bg-muted">
                   <img src={githubLogo} alt="" className="mr-2 size-4" />
                   <PromptInputSelectValue placeholder={isFetchingRepos ? "Loading repositories…" : repoOptions.length ? "Select repository" : "No repositories available"} />
@@ -194,7 +202,7 @@ const ChatInput = ({
               variant="outline"
               className="border-border bg-background text-foreground hover:bg-muted"
               onClick={onReindex}
-              disabled={isDemo || !repo || isReindexing}
+              disabled={isDemo || !repo || isReindexing || indexLocked || !canStartIndex}
               title={!repo
                 ? "Select a repository before indexing it."
                 : !isSessionReady
@@ -204,6 +212,7 @@ const ChatInput = ({
               {isReindexing ? <Spinner className="size-4" /> : <Zap className="size-4" />}
               Reindex RAG (lexical)
             </Button>
+            {canCheckIndex&&<Button type="button" variant="outline" onClick={onCheckIndex} disabled={isReindexing||!canStartIndex}>Check index status</Button>}
 
             {branchName ? (
               <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-xs text-zinc-300">
@@ -220,7 +229,7 @@ const ChatInput = ({
                 Stop
               </Button>
             ) : null}
-            <Button onClick={handleSubmit} disabled={isDemo || !repo || isWorking || !!pendingApproval} className="min-w-32" aria-label="Run repository investigation">
+            <Button onClick={handleSubmit} disabled={isDemo || !repo || isWorking || !!pendingApproval || indexLocked} className="min-w-32" aria-label="Run repository investigation">
               {isWorking ? <Spinner className="size-4" /> : <Terminal className="size-4" />}
               Run Agent
             </Button>

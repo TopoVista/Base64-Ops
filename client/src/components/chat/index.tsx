@@ -1,11 +1,14 @@
 import { useAgentSession } from "@/hooks/use-agent-session";
 import { useBackendUser } from "@/hooks/use-user";
 import { useClerkApiToken } from "@/components/clerk-token-provider";
-import { getBackendHealth, getGithubRepos, reindexSessionRag } from "@/lib/api";
+import { getBackendHealth, getGithubRepos } from "@/lib/api";
+import { useAuth } from "@clerk/clerk-react";
+import { useIndexOutcome } from "@/hooks/use-index-outcome";
+import { makeIndexIO } from "@/lib/index-outcome-api";
 import { cn, generateSlugId } from "@/lib/utils";
 import type { AgentMessage, ApprovalRequest, CIInvestigationSummary, CommandCenterSnapshot, DeliveryPlanSummary, DeliveryResult, EvidenceItem, InvestigationSummary, RagSource, RelatedMemory, TimelineEvent, ToolResult } from "@/types/agent.type";
 import type { GithubRepo } from "@/types/github.type";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -354,13 +357,23 @@ const ChatInterface = ({
   const [branchName] = useState<string | null>(branchNameProp ?? null);
   const [slugId] = useState(() => slugIdProp || generateSlugId());
   const [isSessionReady, setIsSessionReady] = useState(Boolean(slugIdProp));
-  const [indexStatus, setIndexStatus] = useState<"queued" | "indexing" | "ready" | "empty" | "failed" | null>(initialIndexStatus);
-  const [indexStatusMessage, setIndexStatusMessage] = useState<string | null>(initialIndexError);
-  const [indexTruncated, setIndexTruncated] = useState(initialIndexTruncated);
+
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { data: currentUser } = useBackendUser();
-  const { isReady: isTokenReady } = useClerkApiToken();
+  const { isReady: isTokenReady, hasToken } = useClerkApiToken();
+  const { userId: clerkUserId, getToken } = useAuth();
+  const ownerId=currentUser?.user?._id;
+  const indexScope=clerkUserId&&ownerId?clerkUserId+":"+ownerId+":"+slugId:"";
+  const indexing=useIndexOutcome(indexScope,makeIndexIO(getToken),(target)=>{
+    setIsSessionReady(true);
+    void queryClient.invalidateQueries({ queryKey: ["user-sessions"] });
+    void queryClient.invalidateQueries({ queryKey: ["session",target.slugId] });
+    if(!slugIdProp)navigate(`/session/${target.slugId}/knowledge`,{replace:true});
+  });
+  const indexStatus=indexing.state.phase==="idle"?initialIndexStatus:indexing.state.phase;
+  const indexStatusMessage=indexing.state.message?(indexing.state.message+(indexing.state.canCheck&&indexing.state.target?" Workspace reference: "+indexing.state.target.slugId:"")):initialIndexError;
+  const indexTruncated=indexing.state.record?.indexTruncated??initialIndexTruncated;
   const isGithubConnected = Boolean(currentUser?.user?.githubConnected);
   const { data: backendHealth, isError: isBackendHealthError } = useQuery({
     queryKey: ["backend-health"],
@@ -425,54 +438,19 @@ const ChatInterface = ({
     [githubRepos],
   );
 
-  const reindexMutation = useMutation({
-    mutationFn: () => {
-      if (!repo) throw new Error("Select a repository before indexing it.");
-      return reindexSessionRag(slugId, {
-        repoUrl: repo.value,
-        defaultBranch: repo.defaultBranch,
-      });
-    },
-    onSuccess: (data) => {
-      const message = data.status === "queued"
-        ? "Lexical-only indexing queued (no external embeddings during reindex)."
-        : data.success
-          ? `Index ready for the inspected checkout (remote freshness unknown): ${data.indexed} repository chunks are available${data.storage ? ` through ${data.storage} retrieval` : ""}.${data.truncated ? " The index is a bounded partial corpus; direct inspection remains available for excluded files." : ""}${data.vectorWarning ? ` ${data.vectorWarning}` : ""}`
-          : `Indexing did not complete: ${data.reason ?? "no supported repository files were found."}`;
-      setIndexStatusMessage(message);
-      setIndexStatus(data.status ?? (data.success ? "ready" : "failed"));
-      setIndexTruncated(Boolean(data.truncated));
-      setIsSessionReady(true);
-      queryClient.invalidateQueries({ queryKey: ["user-sessions"] });
-      queryClient.invalidateQueries({ queryKey: ["session", slugId] });
-      if (!slugIdProp) navigate(`/session/${slugId}/assistant`, { replace: true });
-      if (data.success) {
-        toast.success(message);
-      } else {
-        toast.error(message);
-      }
-    },
-    onError: (error) => {
-      const message = error instanceof Error ? error.message : "Unable to reindex RAG sources";
-      setIndexStatusMessage(`Indexing failed: ${message}`);
-      setIndexStatus("failed");
-      toast.error(message);
-    },
-  });
-
   const startReindex = () => {
-    setIndexStatus("indexing");
-    setIndexTruncated(false);
-    setIndexStatusMessage("Indexing repository files for lexical retrieval (no external embeddings).");
-    reindexMutation.mutate();
+    if(!repo||!ownerId||!indexScope||!hasToken||indexing.locked||isDemo)return;
+    void indexing.start({slugId,ownerId,repoUrl:repo.value,branch:repo.defaultBranch,existing:isSessionReady});
   };
 
   const handleRepoChange = (value: string) => {
+    if(indexing.locked)return;
     const selected = repoOptions.find((option) => option.value === value);
     setRepo(selected ?? { value, defaultBranch: "main" });
   };
 
   const handleSubmit = (message: string) => {
+    if(indexing.locked)return;
     if (!repo) {
       toast.error("Select a repository first");
       return;
@@ -552,7 +530,11 @@ const ChatInterface = ({
             onRepoChange={handleRepoChange}
             onApprovalDecision={handleApproval}
             onReindex={startReindex}
-            isReindexing={reindexMutation.isPending}
+            isReindexing={indexing.state.phase==="sending"||indexing.state.phase==="checking"}
+            indexLocked={indexing.locked}
+            canStartIndex={!!indexScope&&hasToken}
+            canCheckIndex={indexing.state.canCheck}
+            onCheckIndex={()=>void indexing.check()}
             isSessionReady={isSessionReady}
             indexStatusMessage={indexStatusMessage}
             isDemo={isDemo}
@@ -582,7 +564,7 @@ const ChatInterface = ({
                 </div>
               </div>
               <TimelinePanel timeline={timeline} />
-              <div className="rounded-3xl border border-border bg-card p-4 shadow-sm"><PanelTitle icon={<Search className="size-4" />} title="Repository Index" /><p className="mt-2 text-xs text-zinc-200">{indexStatus === "indexing" ? "Indexing in progress…" : indexStatus === "ready" ? indexTruncated ? "Last index ready with a bounded partial corpus; freshness is unverified. Direct inspection remains available for excluded files." : "Last index ready for retrieval; remote freshness is not verified." : indexStatus === "empty" ? "No supported indexable files were found; direct inspection remains available." : indexStatus === "failed" ? `Indexing failed: ${indexStatusMessage ?? "see recovery guidance below."}` : "Not indexed yet. The agent can use bounded direct read-only inspection."}</p></div>
+              <div className="rounded-3xl border border-border bg-card p-4 shadow-sm"><PanelTitle icon={<Search className="size-4" />} title="Repository Index" /><p className="mt-2 text-xs text-zinc-200">{indexing.state.phase==="blocked"||indexing.locked ? indexStatusMessage : indexStatus === "indexing" ? "Indexing in progress…" : indexStatus === "ready" ? indexTruncated ? "Last index ready with a bounded partial corpus; freshness is unverified. Direct inspection remains available for excluded files." : "Last index ready for retrieval; remote freshness is not verified." : indexStatus === "empty" ? "No supported indexable files were found; direct inspection remains available." : indexStatus === "failed" ? `Indexing failed: ${indexStatusMessage ?? "see recovery guidance below."}` : "Not indexed yet. The agent can use bounded direct read-only inspection."}</p></div>
               <SourcesPanel sources={sources} />
               <EvidencePanel evidence={evidence} ciSummary={ciSummary} />
               <InvestigationPanel investigation={investigation} />
