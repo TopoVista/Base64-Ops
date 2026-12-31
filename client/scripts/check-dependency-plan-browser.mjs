@@ -81,8 +81,16 @@ try {
    await page.getByRole("link",{name:"Open source graph",exact:true}).click();
    await page.getByRole("heading",{name:"Make the dependency visible."}).waitFor();
    await page.screenshot({path:join(artifacts,"source-graph-before-"+width+".png"),animations:"disabled"});
+   const originalNeeds=page.getByRole("region",{name:"Original declared prerequisites"});
+   assert.match(await originalNeeds.innerText(),/None/);
+   assert.equal(await page.getByRole("region",{name:"Candidate prerequisites, not applied"}).count(),0);
    await page.getByRole("button",{name:"Preview dependency",exact:true}).click();
    await page.getByRole("heading",{name:"Candidate dependencies"}).waitFor();
+   assert.match(await originalNeeds.innerText(),/None/);
+   const candidateNeeds=page.getByRole("region",{name:"Candidate prerequisites, not applied"});
+   assert.match(await candidateNeeds.innerText(),/lint Added/);
+   assert.match(await candidateNeeds.innerText(),/1 prerequisite/);
+   assert.equal(await page.getByRole("button",{name:/test Line.*1 prerequisite/}).count(),1);
    const patch=page.getByLabel("Exact candidate unified diff");
    assert.match(await patch.innerText(),/^\+    needs: \[lint\]/m);
    assert.match(await page.getByText("After:",{exact:false}).innerText(),/lint.*test.*build/);
@@ -96,6 +104,8 @@ try {
    await page.getByRole("button",{name:"Discard candidate"}).click();
    await page.getByRole("heading",{name:"Original dependencies"}).waitFor();
    assert.equal(await page.getByLabel("Exact candidate unified diff").count(),0);
+   assert.equal(await candidateNeeds.count(),0);
+   assert.match(await originalNeeds.innerText(),/None/);
    await page.getByRole("checkbox",{name:"Public or authorized redacted workflow only"}).check();
    await page.locator('input[type="file"]').setInputFiles({name:"demo.yml",mimeType:"text/yaml",buffer:Buffer.from("name: Read-only\non: [push]\njobs:\n  alpha:\n    runs-on: ubuntu-latest\n    steps: [{run: echo alpha}]\n  beta:\n    needs: alpha\n    runs-on: ubuntu-latest\n    steps: [{run: echo beta}]\n")});
    await page.getByText("View only:",{exact:false}).waitFor();
