@@ -36,7 +36,9 @@ class DeliveryCheckpointUnavailable(RuntimeError):
     """Do not perform another side effect when durable progress is uncertain."""
 
 
-async def unresolved_delivery_approval(db, *, user_id: str, session_id: str, plan_id: str) -> dict[str, Any] | None:
+async def unresolved_delivery_approval(
+    db, *, user_id: str, session_id: str, plan_id: str, metadata_only: bool = False
+) -> dict[str, Any] | None:
     """Find a same-plan execution whose outcome still requires human review."""
     return await db.approvals.find_one({
         "user_id": user_id, "session_id": session_id, "delivery_plan_id": plan_id,
@@ -45,7 +47,7 @@ async def unresolved_delivery_approval(db, *, user_id: str, session_id: str, pla
             {"status": "executing"},
             {"status": "failed", "execution_checkpoint.phase": {"$in": ["push_remote", "create_pr", "record_result"]}},
         ],
-    })
+    }, **({"projection": {"_id": 0, "delivery_plan_id": 1}} if metadata_only else {}))
 
 
 def content_hash(content: str) -> str:

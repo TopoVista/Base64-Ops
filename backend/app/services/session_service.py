@@ -2533,6 +2533,15 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
         # read-only CI observer later writes a follow-up status update.
         for result in delivery_results:
             delivery_by_plan.setdefault(str(result.get("delivery_plan_id")), result)
+    # One existence lookup per distinct visible plan (at most bounded_limit).
+    # A truncated result-set query could miss a plan when older duplicate
+    # approvals consume the cap. Read only the exact scoped approval ID field.
+    unresolved_plan_ids = {
+        plan_id for plan_id in dict.fromkeys(plan_ids)
+        if await unresolved_delivery_approval(
+            db, user_id=user_id, session_id=session_id, plan_id=plan_id, metadata_only=True,
+        ) is not None
+    }
     impact_plan_ids: set[str] = set()
     impact_collection = getattr(db, "change_impact_analyses", None)
     if plan_ids and impact_collection is not None:
@@ -2568,6 +2577,10 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
         delivery_result = _safe_replay_dict(
             delivery_by_plan.get(str(delivery_plan.get("id"))) or snapshot.get("deliveryResult")
         )
+        delivery_status = (
+            "partial" if str(delivery_plan.get("id")) in unresolved_plan_ids
+            else _safe_replay_text(delivery_result.get("status"))
+        )
         title = (
             _safe_replay_text(delivery_plan.get("title"))
             or _safe_replay_text(investigation.get("summary"))
@@ -2581,7 +2594,7 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
                 snapshot.get("createdAt") or (trace.get("started_at") if trace else None)
             ),
             "status": (
-                _safe_replay_text(delivery_result.get("status"))
+                delivery_status
                 or (_safe_replay_text(trace.get("status")) if trace else None)
                 or _safe_replay_text(investigation.get("status"))
                 or "completed"
@@ -2591,7 +2604,7 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
             "evidence_count": len(_dict_items(snapshot.get("evidence"))),
             "has_trace": bool(trace),
             "ci_run_id": _safe_replay_int(ci.get("run_id")),
-            "delivery_status": _safe_replay_text(delivery_result.get("status")),
+            "delivery_status": delivery_status,
             "has_change_impact": str(delivery_plan.get("id")) in impact_plan_ids,
         }
     for run_id, trace in trace_by_run.items():

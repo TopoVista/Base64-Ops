@@ -42,6 +42,10 @@ class Cursor:
     def sort(self, *_args):
         return self
 
+    def limit(self, count):
+        self.rows = self.rows[:count]
+        return self
+
     async def to_list(self, limit):
         return deepcopy(self.rows[:limit])
 
@@ -353,7 +357,39 @@ def test_canonical_session_and_replay_never_claim_incomplete_success(circuit, mo
     assert replay["delivery_result"]["recorded_result_status"] == "success"
     assert replay["delivery_result"]["pull_request_number"] == 17
     assert replay["approval"]["execution_checkpoint"]["outcome"] == "outcome_not_verified"
+    history = asyncio.run(session_service.list_session_runs("fixture-user", "fixture", limit=1))
+    assert history["runs"][0]["status"] == "partial"
+    assert history["runs"][0]["delivery_status"] == "partial"
     assert db.delivery_results.rows[0]["status"] == "success" and events.count("create_pr") == 1
+
+
+def test_history_uncertainty_lookup_is_scoped_to_visible_plan(circuit, monkeypatch):
+    db, _events, _settings, run, _target = circuit
+    assert run()["status"] == "success"
+    reader_db(db)
+    # Unrelated approvals must not contaminate the selected historical run.
+    for different in ({"user_id": "another-user"}, {"session_id": "another-session"},
+                      {"delivery_plan_id": "another-plan"}, {"action_type": "verify_candidate"}):
+        db.approvals.additional.append({**db.approvals.row, **different, "status": "executing"})
+    monkeypatch.setattr(session_service, "get_db", lambda: db)
+    original_find = db.approvals.find_one
+    queries = []
+
+    async def record_query(query, **kwargs):
+        queries.append((query, kwargs))
+        return await original_find(query, **kwargs)
+
+    monkeypatch.setattr(db.approvals, "find_one", record_query)
+    history = asyncio.run(session_service.list_session_runs("fixture-user", "fixture", limit=1))
+    assert history["runs"][0]["status"] == "success"
+    assert history["runs"][0]["delivery_status"] == "success"
+    assert len(queries) == 1
+    query, kwargs = queries[0]
+    assert (query["user_id"], query["session_id"], query["delivery_plan_id"]) == (
+        "fixture-user", "fixture-session", "dpl_123456789012",
+    )
+    assert query["action_type"] == "create_draft_pull_request"
+    assert kwargs["projection"] == {"_id": 0, "delivery_plan_id": 1}
 
 
 def test_same_plan_reapproval_and_title_change_fenced_before_workspace(circuit, monkeypatch):
