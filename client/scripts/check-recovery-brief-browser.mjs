@@ -30,6 +30,42 @@ try {
    assert.match(await panel.innerText(),/Question withheld/);
    const geometry=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.ok(geometry.scroll<=geometry.w+1);
    await panel.screenshot({path:join(dir,`recovery-brief-${width}.png`),animations:"disabled"});
+   // Actual shared indexing hook, injected synthetic transport only.
+   await page.goto(origin+"/qa/index-outcome.html");
+   const index=page.getByRole("region",{name:"Synthetic index outcome"});
+   await index.getByRole("button",{name:"Reindex (synthetic)"}).click();
+   await index.getByText("State: unknown",{exact:true}).waitFor();
+   assert.match(await index.innerText(),/POST count: 1/);
+   assert.match(await index.innerText(),/GET count: 1/);
+   assert.match(await index.innerText(),/still pending/);
+   assert.equal(await index.getByRole("button",{name:"Reindex (synthetic)"}).isEnabled(),false);
+   await index.getByRole("button",{name:"Check index status"}).click();
+   await index.getByText("State: ready",{exact:true}).waitFor();
+   assert.match(await index.innerText(),/POST count: 1/);
+   assert.match(await index.innerText(),/GET count: 2/);
+   assert.match(await index.innerText(),/Ready route: fixture-slug/);
+   await index.screenshot({path:join(dir,"index-outcome-ready-"+width+".png"),animations:"disabled"});
+   for(const scenario of ["mismatch","denied"]){
+     await page.getByLabel("Scenario").selectOption(scenario);
+     await index.getByRole("button",{name:"Reindex (synthetic)"}).click();
+     await index.getByText("State: blocked",{exact:true}).waitFor();
+     assert.match(await index.innerText(),/POST count: 1/);
+     assert.match(await index.innerText(),/Ready route: none/);
+     assert.equal(await index.getByRole("button",{name:"Reindex (synthetic)"}).isEnabled(),false);
+   }
+   await page.getByLabel("Scenario").selectOption("stale");
+   await index.getByRole("button",{name:"Reindex (synthetic)"}).click();
+   await index.getByText("State: unknown",{exact:true}).waitFor();
+   assert.match(await index.innerText(),/Ready route: none/);
+   assert.match(await index.innerText(),/POST count: 1/);
+   await index.getByRole("button",{name:"Check index status"}).click();
+   await index.getByText("State: ready",{exact:true}).waitFor();
+   assert.match(await index.innerText(),/POST count: 1/);
+   await page.getByLabel("Scenario").selectOption("rejected");
+   await index.getByRole("button",{name:"Reindex (synthetic)"}).click();
+   await index.getByText("State: failed",{exact:true}).waitFor();
+   assert.match(await index.innerText(),/GET count: 0/);
+   assert.match(await index.innerText(),/Ready route: none/);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
    console.log(`${width}: exact question, evidence navigation, historical withholding and layout passed`);
   }finally{await context.close()}

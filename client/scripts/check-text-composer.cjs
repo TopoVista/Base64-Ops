@@ -49,9 +49,12 @@ check(()=>assert.match(html,/<button disabled="" aria-label="Run repository inve
 html=render({repo:null,isGithubConnected:false});
 check(()=>assert.match(html,/Connect GitHub/));
 check(()=>assert.match(html,/<button disabled="" aria-label="Run repository investigation"/));
+html=render({indexLocked:true,canCheckIndex:true,indexStatusMessage:"Index outcome is not confirmed"});
+check(()=>assert.match(html,/Check index status/));
+check(()=>assert.match(html,/<button disabled="" aria-label="Run repository investigation"/));
 check(()=>assert.match(source,/event\.metaKey \|\| event\.ctrlKey/));
 check(()=>assert.match(source,/onSubmit\(trimmed\)/));
-check(()=>assert.match(source,/if \(isDemo \|\| !repo \|\| isWorking \|\| pendingApproval\) return/));
+check(()=>assert.match(source,/if \(isDemo \|\| !repo \|\| isWorking \|\| pendingApproval \|\| indexLocked\) return/));
 function scan(dir){
  for(const d of fs.readdirSync(dir,{withFileTypes:true})){
   const file=path.join(dir,d.name);
@@ -83,5 +86,27 @@ vm.runInNewContext(lexicalCode,{exports:lexicalExports,API:backend,isAxiosError:
  await assert.rejects(reindex("fixture"),/did not confirm lexical-only/);
  assert.equal(requests.length,3);
  assert.ok(requests.every(r=>r.url.endsWith("/rag/reindex-lexical")));
+ const statusSource=fs.readFileSync(path.join(__dirname,"../src/lib/index-outcome.ts"),"utf8");
+ const statusExports={};vm.runInNewContext(ts.transpileModule(statusSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:statusExports,URL});
+ const {matchingRecord,classifyRecord,definitePostRejection}=statusExports;
+ const target={slugId:"slug",ownerId:"owner",repoUrl:"https://github.com/example/repo.git",branch:"main",existing:false};
+ const row={_id:"session",slugId:"slug",userId:"owner",repoUrl:"https://github.com/example/repo.git",defaultBranch:"main",indexStatus:"ready",indexedAt:"2026-12-31T12:00:00Z"};
+ assert.equal(matchingRecord(target,[row]).kind,"found");
+ assert.equal(matchingRecord(target,[]).kind,"missing");
+ for(const mismatch of [{userId:"other"},{repoUrl:"https://github.com/example/another.git"},{defaultBranch:"other"},{_id:""},{repoUrl:"https://other.example/example/repo.git"}]){
+  assert.equal(matchingRecord(target,[{...row,...mismatch}]).kind,"mismatch");
+ }
+ assert.equal(matchingRecord(target,[row,row]).kind,"mismatch");
+ assert.equal(classifyRecord(target,{kind:"found",record:row},null).phase,"ready");
+ assert.equal(classifyRecord(target,{kind:"found",record:{...row,indexedAt:null}},null).phase,"unknown");
+ assert.equal(classifyRecord({...target,existing:true},{kind:"found",record:row},row).phase,"unknown");
+ assert.equal(classifyRecord({...target,existing:true},{kind:"found",record:{...row,indexedAt:"2026-12-31T12:01:00Z"}},row).phase,"ready");
+ assert.equal(classifyRecord({...target,existing:true},{kind:"found",record:{...row,_id:"new",indexedAt:"2026-12-31T12:01:00Z"}},row).phase,"blocked");
+ assert.equal(classifyRecord(target,{kind:"denied"},null).phase,"blocked");
+ assert.equal(classifyRecord(target,{kind:"unavailable"},null).phase,"unknown");
+ assert.equal(definitePostRejection({response:{status:403}}),true);
+ assert.equal(definitePostRejection({cause:{response:{status:404}}}),true);
+ for(const uncertain of [{code:"ECONNABORTED"},{response:{status:408}},{response:{status:503}}])assert.equal(definitePostRejection(uncertain),false);
+ console.log("Pure status policy checks: owner/repo/branch/slug, stale and unknown, explicit refusal or timeout.");
  console.log("Text-only composer: "+count+" SSR and source checks passed; lexical endpoint explicitly confirmed or failed closed without fallback.");
 })().catch(e=>{console.error(e);process.exitCode=1;});

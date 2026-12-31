@@ -1,4 +1,8 @@
 import ChatInterface from "@/components/chat";
+import { useAuth } from "@clerk/clerk-react";
+import { useBackendUser } from "@/hooks/use-user";
+import { useIndexOutcome } from "@/hooks/use-index-outcome";
+import { makeIndexIO } from "@/lib/index-outcome-api";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { IDEWorkspace } from "@/components/ide-workspace";
@@ -21,7 +25,6 @@ import {
   proposeSessionCodeEdit,
   refreshLatestSessionCi,
   refreshCandidateVerificationRun,
-  reindexSessionRag,
   requestSessionDeliveryApproval,
   requestSessionCandidateVerificationApproval,
   streamDiagnostic,
@@ -661,28 +664,18 @@ function Knowledge({
   });
   const sources = sourceData?.sources ?? [];
   const repoSources = sources.filter((source) => source.kind === "repo");
-  const mutation = useMutation({
-    mutationFn: () => reindexSessionRag(slugId),
-    onSuccess: (result) => {
-      if (result.status === "queued")
-        toast.success(
-          "Lexical-only indexing queued (no external embeddings during reindex).",
-        );
-      else if (result.success)
-        toast.success(
-          `Indexed ${result.indexed} chunks from ${repoSources.length || "repository"} source files.`,
-        );
-      else toast.error(result.reason ?? "Indexing did not complete.");
-      void qc.invalidateQueries({ queryKey: ["session", slugId] });
-      void qc.invalidateQueries({ queryKey: ["session-rag-sources", slugId] });
-    },
-    onError: (error) =>
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Repository indexing request failed.",
-      ),
+  const {userId:clerkUserId,getToken}=useAuth();
+  const {data:backendUser}=useBackendUser();
+  const ownerId=backendUser?.user?._id;
+  const indexScope=clerkUserId&&ownerId&&data.session.userId===ownerId?clerkUserId+":"+ownerId+":"+slugId:"";
+  const indexing=useIndexOutcome(indexScope,makeIndexIO(getToken),target=>{
+    void qc.invalidateQueries({queryKey:["session",target.slugId]});
+    void qc.invalidateQueries({queryKey:["session-rag-sources",target.slugId]});
   });
+  const startIndex=()=>{
+    if(!ownerId||!indexScope||indexing.locked)return;
+    void indexing.start({slugId,ownerId,repoUrl:data.session.repoUrl,branch:data.session.defaultBranch??"main",existing:true});
+  };
   const latestRepositoryMap = data.commandCenter?.repository;
   return (
     <>
@@ -690,18 +683,19 @@ function Knowledge({
         title="Knowledge"
         description="Repository retrieval, runbooks, and citations. Reindexing uses lexical search only, without external embeddings."
         actions={
-          <button
-            onClick={() => mutation.mutate()}
-            disabled={mutation.isPending}
+          <div className="flex flex-wrap gap-2"><button
+            onClick={startIndex}
+            disabled={indexing.locked||!indexScope}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
           >
             <RefreshCw
-              className={cn("size-4", mutation.isPending && "animate-spin")}
+              className={cn("size-4", indexing.state.phase==="sending" && "animate-spin")}
             />
-            {mutation.isPending ? "Indexing…" : "Reindex repository (lexical)"}
-          </button>
+            {indexing.state.phase==="sending" ? "Indexing…" : "Reindex repository (lexical)"}
+          </button>{indexing.state.canCheck&&<button className="rounded-md border px-3 py-2 text-sm" disabled={indexing.state.phase==="checking"||!indexScope} onClick={()=>void indexing.check()}>Check index status</button>}</div>
         }
       />
+      {indexing.state.message&&<p role="status" className="mx-6 mt-3 rounded-md border p-3 text-sm">{indexing.state.message}</p>}
       <div className="grid gap-4 p-6 lg:grid-cols-2">
         <Panel title="Index and repository map" icon={BookOpen}>
           <dl className="space-y-2 text-sm">

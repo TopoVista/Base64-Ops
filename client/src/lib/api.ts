@@ -307,6 +307,7 @@ export const decideSessionApproval = async (
 export const reindexSessionRag = async (
   slugId: string,
   repository?: { repoUrl: string; defaultBranch?: string },
+  options?: { token: string; signal: AbortSignal },
 ): Promise<{
   success: boolean;
   indexed: number;
@@ -319,14 +320,15 @@ export const reindexSessionRag = async (
   truncated?: boolean;
 }> => {
   try {
-    const response = await API.post(`/session/${slugId}/rag/reindex-lexical`, { ...repository, lexicalOnly: true });
+    const config = options ? { signal: options.signal, _base64FreshToken: options.token } : undefined;
+    const response = await API.post(`/session/${slugId}/rag/reindex-lexical`, { ...repository, lexicalOnly: true }, config);
     if (response.data.success && (response.data.lexicalOnly !== true || response.data.vectorIndexed === true)) {
       throw new Error("Backend did not confirm lexical-only indexing.");
     }
     return response.data;
   } catch (error) {
     if (isAxiosError(error) && error.response?.status === 404) {
-      throw new Error("Lexical-only reindex is unavailable for this workspace or backend version. No legacy reindex was attempted.");
+      throw new Error("Lexical-only reindex is unavailable for this workspace or backend version. No legacy reindex was attempted.", { cause: error });
     }
     throw error;
   }
