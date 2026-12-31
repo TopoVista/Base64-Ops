@@ -11,7 +11,7 @@ const code = ts.transpileModule(
   fs.readFileSync(path.join(__dirname, "../src/pages/incidents/index.tsx"), "utf8"),
   { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
-let scenario, stateIndex, stateWrites, buttons;
+let scenario, stateIndex, stateWrites, buttons, queries;
 const inert = ({ children }) => react.createElement("div", {}, children);
 const inertButton = ({ children, onClick, ...props }) => {
   if (children === "Clear filters") buttons.push(onClick);
@@ -29,8 +29,14 @@ const imports = (name) => {
   switch (name) {
     case "react": return mockedReact;
     case "react/jsx-runtime": return require(name);
+    case "@clerk/clerk-react": return { useAuth: () => ({ userId: scenario.userId ?? "fixture-account" }) };
     case "@tanstack/react-query": return {
-      useQuery: ({ queryKey }) => queryKey[0] === "incidents" ? { ...scenario, refetch() {} } : { isPending: true },
+      useQuery: ({ queryKey, enabled }) => {
+        queries.push({ key: Array.from(queryKey), enabled });
+        if (queryKey[0] === "incidents") return { ...scenario, refetch() {} };
+        if (queryKey[0] === "sessions" && scenario.sessions) return { isPending: false, data: { sessions: scenario.sessions } };
+        return { isPending: true };
+      },
       useMutation: () => ({}),
     };
     case "react-router-dom": return { Link: inert };
@@ -47,12 +53,13 @@ const record = {
   id: "fixture-1", repositoryName: "fixture-repo", workflowRunId: 1,
   headSha: "abc", failureCategories: [], status: "failed",
 };
-function render(state) {
+function render(state, component = exports_.IncidentInbox, props = {}) {
   scenario = state;
   stateIndex = 0;
   stateWrites = [];
   buttons = [];
-  return renderToStaticMarkup(react.createElement(exports_.IncidentInbox));
+  queries = [];
+  return renderToStaticMarkup(react.createElement(component, props));
 }
 const success = { isPending: false, isError: false };
 let html = render({ ...success, data: { incidents: [] } });
@@ -106,3 +113,25 @@ assert.match(html, /Build and test/);
 assert.match(html, /run #1/);
 assert.match(html, /human review/i);
 console.log("8 mocked IncidentInbox SSR scenarios, queue hierarchy and filter-reset callbacks passed");
+
+// Recovery settings are independently scoped to the current authenticated actor and current repository grant.
+const allowed = { slugId:"permitted", repoName:"Permitted Repo", repoUrl:"https://github.com/fixture/allowed.git", branchName:"main" };
+const revoked = { slugId:"revoked", repoName:"Revoked Repo", repoUrl:"https://github.com/fixture/revoked.git", branchName:"main" };
+const fixtureSettings = { sessions:[allowed,revoked], userId:"actor-A", filters:["permitted"] };
+html = render(fixtureSettings, exports_.AutomationSettingsPanel, { recoveryScope:[allowed.repoUrl] });
+assert.match(html,/Permitted Repo/);
+assert.doesNotMatch(html,/Revoked Repo/);
+assert.deepEqual(queries.map(q=>q.key.at(-1)), Array(6).fill("actor-A"));
+assert.equal(queries.find(q=>q.key[0]==="incident-automation").enabled, true);
+assert.equal(queries.find(q=>q.key[0]==="prevention-rules").enabled, false);
+assert.equal(queries.find(q=>q.key[0]==="fleet-intelligence").enabled, false);
+html = render({...fixtureSettings, userId:"actor-B", filters:["revoked"]}, exports_.AutomationSettingsPanel, { recoveryScope:[allowed.repoUrl] });
+assert.match(html,/Permitted Repo/);
+assert.doesNotMatch(html,/Revoked Repo/);
+assert.deepEqual(queries.map(q=>q.key.at(-1)), Array(6).fill("actor-B"));
+assert.equal(queries.find(q=>q.key[0]==="incident-automation").enabled, false);
+assert.equal(queries.find(q=>q.key[0]==="candidate-verification-settings").enabled, false);
+html = render(fixtureSettings, exports_.AutomationSettingsPanel, { recoveryScope:[] });
+assert.equal(html, "");
+assert.equal(queries.find(q=>q.key[0]==="incident-automation").enabled, false);
+console.log("3 Recovery settings SSR cases: actor-bound cache, scoped repository list, revoked/empty selection and disabled out-of-scope requests passed");
