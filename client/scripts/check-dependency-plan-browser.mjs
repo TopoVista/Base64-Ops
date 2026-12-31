@@ -45,8 +45,35 @@ try {
    const hero=await page.locator(".be-entry").evaluate(el=>({scroll:el.scrollWidth,width:el.clientWidth,right:el.getBoundingClientRect().right,viewport:document.documentElement.clientWidth,top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom}));
    assert.ok(hero.scroll<=hero.width+1&&hero.right<=hero.viewport+1,JSON.stringify(hero));
    if(width===1528||width===1440)assert.ok(hero.bottom<=643,JSON.stringify(hero));
-   const navBounds=await page.locator(".ws-top").evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,viewport:document.documentElement.clientWidth}));
+   const navBounds=await page.locator(".bp-nav").evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,viewport:document.documentElement.clientWidth}));
    assert.ok(Math.abs(navBounds.left)<=1&&Math.abs(navBounds.right-navBounds.viewport)<=1,JSON.stringify(navBounds));
+   const publicNav=page.getByRole("navigation",{name:"Public workflow tools"});
+   const workspaceNav=page.getByRole("navigation",{name:"Workspace links"});
+   const navLabels=async()=>[
+     ...await publicNav.getByRole("link").allTextContents(),
+     ...await workspaceNav.getByRole("link").allTextContents()
+   ];
+   const expectedNav=["Compare revisions","Source graph","Local simulator","Recurrence","Capacity planning","Private workspace","Recovery desk"];
+   assert.deepEqual(await navLabels(),expectedNav);
+   assert.equal(await page.getByRole("link",{name:"Base64 Ops home"}).getAttribute("aria-current"),"page");
+   const sourceLink=publicNav.getByRole("link",{name:"Source graph",exact:true});
+   await sourceLink.focus(); await sourceLink.press("Enter");
+   await page.getByRole("heading",{name:"Make the dependency visible."}).waitFor();
+   assert.deepEqual(await navLabels(),expectedNav);
+   assert.equal(await sourceLink.getAttribute("aria-current"),"page");
+   const compareLink=publicNav.getByRole("link",{name:"Compare revisions",exact:true});
+   await compareLink.focus(); await compareLink.press("Enter");
+   await page.getByRole("heading",{name:"Review what changed."}).waitFor();
+   assert.deepEqual(await navLabels(),expectedNav);
+   assert.equal(await compareLink.getAttribute("aria-current"),"page");
+   const simulatorLink=publicNav.getByRole("link",{name:"Local simulator",exact:true});
+   await simulatorLink.focus(); await simulatorLink.press("Enter");
+   await page.locator("#local-simulator").waitFor();
+   await page.waitForFunction(()=>document.activeElement?.id==="local-simulator");
+   assert.equal(await simulatorLink.getAttribute("aria-current"),"location");
+   await page.getByRole("link",{name:"Base64 Ops home"}).click();
+   await page.getByRole("heading",{name:"Review CI changes before they run."}).waitFor();
+   assert.equal(await page.getByRole("link",{name:"Base64 Ops home"}).getAttribute("aria-current"),"page");
    await page.screenshot({path:join(artifacts,"editorial-entry-"+width+".png"),animations:"disabled"});
    assert.ok((await preview.locator("summary").boundingBox()).height>=44);
    await preview.locator("summary").focus();

@@ -1,4 +1,5 @@
-import {useMemo,useState,useRef} from "react";
+import {PublicNavigation} from "./public-navigation";
+import {useEffect,useMemo,useState,useRef} from "react";
 import {Link,useLocation} from "react-router-dom";
 import {ArrowDownToLine,ArrowUpRight,Check,ChevronDown,CircleAlert,GitBranch,GitPullRequest,Package,ClipboardCheck,Terminal,Boxes,FileText,ShieldCheck,Plus,Play,RotateCcw,Link2,Trash2,Workflow as WorkflowIcon,Settings2} from "lucide-react";
 import {addStep,connect,KINDS,LABELS,removeStep,SCENARIOS,simulate,template,validate} from "./model";
@@ -24,6 +25,8 @@ const graphNodes=KINDS;
 function download(name:string,content:string,mime:string){const url=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 export default function WorkflowStudio(){
  const location=useLocation();
+ const simulatorHeading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{if(location.hash==="#local-simulator"){simulatorHeading.current?.focus();simulatorHeading.current?.scrollIntoView({block:"start",behavior:"auto"});}},[location.hash,location.key]);
  const [workflow,setWorkflow]=useState<Workflow>(()=>template());const [scenario,setScenario]=useState<Scenario>("transient");
  const [selected,setSelected]=useState<Kind>("setup");const [run,setRun]=useState<Run|null>(null);const [error,setError]=useState("");
  const [from,setFrom]=useState<Kind>("setup");const [to,setTo]=useState<Kind>("lint");const [view,setView]=useState<"audit"|"draft"|"standard"|"events">("standard");
@@ -58,9 +61,9 @@ export default function WorkflowStudio(){
   if(offset)viewport.scrollTo({left:viewport.scrollLeft+offset,behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
  };
  return <main className="ws">
- <header className="ws-top"><Link className="ws-brand" to="/"><span className="ws-brand-mark"><WorkflowIcon size={21}/></span><span>base64<span className="ws-ops">/ops</span></span></Link><nav aria-label="Workspace links"><Link to="/source-graph">Import real YAML <ArrowUpRight size={14}/></Link><Link to="/ci-review">Recurrence <ArrowUpRight size={14}/></Link><a href="/planner">Capacity planning <ArrowUpRight size={14}/></a><a href="/new">Private workspace <ArrowUpRight size={14}/></a></nav><a className="ws-enter" href="/incidents">Recovery desk <ArrowUpRight size={15}/></a></header>
+ <PublicNavigation/>
  <EntryEditorial/>
- <section className="ws-intro"><div><h2>CI Flight Recorder · Local simulator</h2><p>Explore a synthetic pipeline, test a fixture failure, or inspect one authorized YAML source. No CI execution.</p><Link className="ws-button" to="/source-graph">Open source graph <ArrowUpRight size={15}/></Link></div><div className="ws-run-label"><span>LOCAL SIMULATION</span><strong>{run?decisionText[run.result]:"No run started"}</strong><small>Fixture only • no external execution</small></div></section>
+ <section className="ws-intro"><div><h2 id="local-simulator" ref={simulatorHeading} tabIndex={-1}>CI Flight Recorder · Local simulator</h2><p>Explore a synthetic pipeline, test a fixture failure, or inspect one authorized YAML source. No CI execution.</p><Link className="ws-button" to="/source-graph">Open source graph <ArrowUpRight size={15}/></Link></div><div className="ws-run-label"><span>LOCAL SIMULATION</span><strong>{run?decisionText[run.result]:"No run started"}</strong><small>Fixture only • no external execution</small></div></section>
  <section className="ws-workbench" aria-labelledby="ws-workbench-title">
  <div className="ws-toolbar"><div><h2 id="ws-workbench-title">{workflow.stack==="node"?"Node.js":"Python"} CI pipeline</h2><p>Visual pipeline builder · local simulation and manual CI drafts</p></div><label className="ws-select"><span>Template</span><select aria-label="Template" value={workflow.stack} onChange={e=>switchStack(e.target.value as Stack)}><option value="node">Node.js / npm</option><option value="python">Python / pytest</option></select><ChevronDown size={14}/></label><button className="ws-button ws-policy-status" onClick={()=>{setView("standard");document.getElementById("ws-evidence")?.scrollIntoView({block:"nearest"})}}>{standardsPass?<Check size={15}/>:<CircleAlert size={15}/>} {standardsPass?"Standard passes":"Standard blocks export"}</button><button className="ws-button ws-muted" onClick={()=>switchStack(workflow.stack)}><RotateCcw size={15}/> Reset</button><button className="ws-button ws-primary" onClick={execute} disabled={!valid}><Play size={16} fill="currentColor"/> Simulate run</button></div>
  <div className="ws-workgrid"><aside className="ws-left"><div className="ws-panel-head"><h3>Step library</h3><span>{workflow.steps.length}/8</span></div><p className="ws-muted-text">Add optional checks or review to this workflow.</p>
