@@ -11,3 +11,20 @@ Developer incident flight recorder: blue-black workspace and graph instrument, p
 
 ## Recovery brief
 The actual authorized incident detail carries a deterministic evidence assessment, not an executed AI agent. Four evidence checks and scoped citations route review, monitor, or collect; the optional question can be copied to the existing authenticated assistant for explicit human review only. Provider path is resolved using existing policy; no model call, external commands or writes occur here. Historical/missing/stale evidence withholds the question.
+
+## Public entry review (editorial extension)
+
+Persuade surface for engineers reviewing a CI revision: lead with the one actual
+local comparison action and computed results from the same synthetic comparator
+used in Source Compare. This is not a simulator screenshot, live telemetry, or
+remote verified evidence. Existing blue-charcoal source-review palette, Geist
+titles and controls, IBM Plex Sans supporting prose, monospace only identifiers
+and code. A full-width navigation surface gives way to an asymmetric copy/evidence
+split, local proof before decorative imagery on mobile, and the intact light
+evidence / dark canvas simulator beneath. No new runtime or provider behavior.
+
+Asset: generated conceptual workflow illustration, original editorial asset
+branch commit 93b8d68c48185fd22da49e7d1535fbb0a1140756,
+PNG Git blob 1f73fa46bebf66fdb38a9d6580192b9375f72fa4. Converted locally to a
+960px-bounded quality-82 WebP (14,166 bytes), no external stock media.
+Decorative art with visible conceptual caption; no telemetry or topology claim.
