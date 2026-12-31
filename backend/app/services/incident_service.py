@@ -178,8 +178,19 @@ class GitHubWebhookService:
             event_status = "queued" if targets else "ignored"
         else:
             event_status = "ignored"
+        # GitHub may deliver the same completed attempt using another delivery
+        # ID. The existing unique _id index gives race-safe dedup without a
+        # migration; legacy events missing an attempt retain delivery-ID identity.
+        attempt = envelope.get("workflowRunAttempt")
+        event_id = new_id("evt_")
+        if attempt is not None:
+            identity = json.dumps([
+                envelope["repositoryId"], envelope["workflowRunId"], attempt,
+                envelope["headSha"], conclusion,
+            ], separators=(",", ":"))
+            event_id = "evt_" + hashlib.sha256(identity.encode()).hexdigest()[:32]
         event = {
-            "_id": new_id("evt_"),
+            "_id": event_id,
             "deliveryId": delivery_id,
             "eventName": event_name,
             "action": resolved_action or "",
@@ -187,6 +198,7 @@ class GitHubWebhookService:
             "repositoryName": envelope["repositoryName"],
             "repositoryUrl": envelope["repositoryUrl"],
             "workflowRunId": envelope["workflowRunId"],
+            "workflowRunAttempt": envelope.get("workflowRunAttempt"),
             "workflowName": envelope["workflowName"],
             "workflowPath": envelope["workflowPath"],
             "branch": envelope["branch"],
@@ -203,6 +215,8 @@ class GitHubWebhookService:
             await get_db().github_webhook_events.insert_one(event)
         except DuplicateKeyError:
             existing = await get_db().github_webhook_events.find_one({"deliveryId": delivery_id})
+            if not existing and attempt is not None:
+                existing = await get_db().github_webhook_events.find_one({"_id": event_id})
             if not existing:
                 raise
             return {
@@ -306,6 +320,11 @@ class GitHubWebhookService:
             "repositoryName": str(repository.get("full_name") or _repository),
             "repositoryUrl": canonical_url,
             "workflowRunId": int(run_id),
+            "workflowRunAttempt": (
+                workflow_run.get("run_attempt")
+                if type(workflow_run.get("run_attempt")) is int and workflow_run["run_attempt"] > 0
+                else None
+            ),
             "workflowName": str(workflow_run.get("name") or "") or None,
             "workflowPath": str(workflow_run.get("path") or "") or None,
             "branch": str(workflow_run.get("head_branch") or "") or None,
@@ -678,6 +697,7 @@ class IncidentDispatchService:
             "repositoryName": event["repositoryName"],
             "repositoryUrl": event["repositoryUrl"],
             "workflowRunId": event["workflowRunId"],
+            "workflowRunAttempt": event.get("workflowRunAttempt"),
             "workflowName": event.get("workflowName"),
             "workflowPath": event.get("workflowPath"),
             "branch": event.get("branch"),
@@ -765,6 +785,8 @@ class IncidentDispatchService:
                 graph_run_id=incident_id,
                 current_head_sha=current_head_sha,
                 repo_path=repo_path,
+                run_attempt=event.get("workflowRunAttempt"),
+                expected_head_sha=str(event["headSha"]),
             )
         diagnosis = build_structured_incident_diagnosis(context)
         capsule_receipt = None
@@ -801,6 +823,8 @@ class IncidentDispatchService:
                     "evidenceIds": context.evidence_ids,
                     "historyEvidenceIds": context.history_evidence_ids,
                     "workflowEvidenceIds": context.workflow_evidence_ids,
+                    "evidenceRunAttempt": context.run_attempt,
+                    "failedJobIds": [job.id for job in context.failed_jobs],
                     "changedFileEvidenceIds": context.changed_file_evidence_ids,
                     "relevantPaths": context.relevant_paths,
                     "currentHeadSha": context.current_head_sha,

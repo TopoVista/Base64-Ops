@@ -32,7 +32,8 @@ class _Events:
         self.records: list[dict] = []
 
     async def insert_one(self, document):  # noqa: ANN001, ANN201
-        if any(record["deliveryId"] == document["deliveryId"] for record in self.records):
+        if any(record["deliveryId"] == document["deliveryId"] or record["_id"] == document["_id"]
+               for record in self.records):
             raise DuplicateKeyError("github_delivery_once")
         self.records.append(document)
         return SimpleNamespace(inserted_id=document["_id"])
@@ -300,3 +301,31 @@ async def test_success_on_the_same_sha_is_recorded_without_resolving_the_inciden
     assert incident["status"] == "evidence_collected"
     assert incident["sameShaSuccess"]["workflowRunId"] == 99
     assert webhook_db.github_webhook_events.records[0]["reconciledIncidents"] == 1
+
+
+async def test_same_signed_attempt_deduplicates_across_delivery_ids(monkeypatch, webhook_db) -> None:
+    queued = []
+
+    async def enqueue(self, *, event_id):
+        queued.append(event_id)
+        return {"id": "job", "status": "queued"}
+
+    monkeypatch.setattr(incident_service.BackgroundJobService, "enqueue_incident_dispatch", enqueue)
+    payload = json.loads(_payload())
+    payload["workflow_run"]["run_attempt"] = 2
+    body = json.dumps(payload).encode()
+    service = GitHubWebhookService()
+    a = await service.accept_delivery(body=body, event_name="workflow_run", action=None,
+                                     delivery_id="delivery-attempt-2", signature=_signature(body))
+    b = await service.accept_delivery(body=body, event_name="workflow_run", action=None,
+                                     delivery_id="other-delivery-same-attempt", signature=_signature(body))
+    assert a["eventId"] == b["eventId"]
+    assert b["duplicate"] is True
+    assert len(queued) == 1
+    assert webhook_db.github_webhook_events.records[0]["workflowRunAttempt"] == 2
+    payload["workflow_run"]["run_attempt"] = 3
+    newer = json.dumps(payload).encode()
+    c = await service.accept_delivery(body=newer, event_name="workflow_run", action=None,
+                                     delivery_id="delivery-attempt-3", signature=_signature(newer))
+    assert c["eventId"] != a["eventId"]
+    assert len(queued) == 2

@@ -51,6 +51,15 @@ class Collection:
 def fixture(monkeypatch):
     db = type("Db", (), {"incidents": Collection()})()
     monkeypatch.setattr(incidents, "get_db", lambda: db)
+
+    async def authorized(user_id, incident_id):
+        from fastapi import HTTPException
+        doc = await db.incidents.find_one({"_id": incident_id, "userId": user_id})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        return doc, {}
+
+    monkeypatch.setattr(incidents, "authorized_incident", authorized)
     app = FastAPI()
     app.include_router(incidents.router, prefix="/api/incidents")
     return app, TestClient(app), db.incidents

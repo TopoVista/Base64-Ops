@@ -16,8 +16,7 @@ const GuidePage = lazy(() => import("@/pages/guide"));
 const BillingPage = lazy(() => import("@/pages/billing"));
 const SessionPage = lazy(() => import("@/pages/session"));
 const DevRunInspector = lazy(() => import("@/pages/dev/DevRunInspector"));
-const IncidentInbox = lazy(() => import("@/pages/incidents").then((module) => ({ default: module.IncidentInbox })));
-const IncidentDetail = lazy(() => import("@/pages/incidents").then((module) => ({ default: module.IncidentDetail })));
+const RecoveryDesk = lazy(() => import("@/pages/incidents/recovery-desk"));
 
 export const isAuthRoute = (pathname: string): boolean => {
   return Object.values(AUTH_ROUTES).includes(pathname);
@@ -85,11 +84,11 @@ export const protectedRoutesPaths = [
   },
   {
     path: PROTECTED_ROUTES.INCIDENTS,
-    element: IncidentInbox,
+    element: RecoveryDesk,
   },
   {
     path: PROTECTED_ROUTES.INCIDENT_DETAIL,
-    element: IncidentDetail,
+    element: RecoveryDesk,
   },
   {
     path: PROTECTED_ROUTES.BILLING,

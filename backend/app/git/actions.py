@@ -32,6 +32,7 @@ class CIFailureCategory(StrEnum):
 class WorkflowRunSummary(BaseModel):
     id: int
     repository_id: str
+    run_attempt: int | None = None
     workflow_id: int | None = None
     workflow_name: str | None = None
     workflow_path: str | None = None
@@ -96,6 +97,7 @@ class CIWorkflowHistory(BaseModel):
 
 class CIInvestigationContext(BaseModel):
     run_id: int
+    run_attempt: int | None = None
     workflow_name: str | None = None
     workflow_path: str | None = None
     event: str | None = None
@@ -246,13 +248,20 @@ class GitHubActionsAdapter:
         data = await github_api(user_id, "GET", f"/repos/{repo}/actions/runs", params=params)
         return [self._run(item, repository_id) for item in (data or {}).get("workflow_runs", [])]
 
-    async def get_workflow_run(self, *, user_id: str, repository_id: str, run_id: int) -> WorkflowRunSummary | None:
+    async def get_workflow_run(
+        self, *, user_id: str, repository_id: str, run_id: int, run_attempt: int | None = None
+    ) -> WorkflowRunSummary | None:
         from app.services.github_service import github_api
 
         repo = self._repo(repository_id)
         if not repo:
             return None
-        data = await github_api(user_id, "GET", f"/repos/{repo}/actions/runs/{run_id}")
+        path = f"/repos/{repo}/actions/runs/{run_id}"
+        if run_attempt is not None:
+            if type(run_attempt) is not int or run_attempt < 1:
+                raise ValueError("Invalid workflow run attempt")
+            path += f"/attempts/{run_attempt}"
+        data = await github_api(user_id, "GET", path)
         return self._run(data, repository_id) if data else None
 
     async def resolve_workflow_path(
@@ -290,16 +299,23 @@ class GitHubActionsAdapter:
         sha = head.get("sha")
         return (sha, head.get("ref")) if sha else None
 
-    async def list_jobs(self, *, user_id: str, repository_id: str, run_id: int) -> list[WorkflowJobSummary]:
+    async def list_jobs(
+        self, *, user_id: str, repository_id: str, run_id: int, run_attempt: int | None = None
+    ) -> list[WorkflowJobSummary]:
         from app.services.github_service import github_api
 
         repo = self._repo(repository_id)
         if not repo:
             return []
+        path = f"/repos/{repo}/actions/runs/{run_id}"
+        if run_attempt is not None:
+            if type(run_attempt) is not int or run_attempt < 1:
+                raise ValueError("Invalid workflow run attempt")
+            path += f"/attempts/{run_attempt}"
         data = await github_api(
             user_id,
             "GET",
-            f"/repos/{repo}/actions/runs/{run_id}/jobs",
+            path + "/jobs",
             params={"per_page": get_settings().ci_log_max_jobs_per_run},
         )
         return [self._job(item, run_id) for item in (data or {}).get("jobs", [])]
@@ -327,6 +343,7 @@ class GitHubActionsAdapter:
         return WorkflowRunSummary(
             id=data["id"],
             repository_id=repository_id,
+            run_attempt=data.get("run_attempt"),
             workflow_id=data.get("workflow_id"),
             workflow_name=data.get("name"),
             workflow_path=data.get("path"),
