@@ -99,7 +99,7 @@ jobs:
           node --experimental-strip-types scripts/check-workflow-retry.mjs
           node --experimental-strip-types scripts/check-company-standard.mjs
           node --experimental-strip-types scripts/check-workflow-events.mjs
-          node --experimental-strip-types scripts/check-local-dictation.mjs
+          node scripts/check-text-composer.cjs
           node --experimental-strip-types scripts/check-guided-plan.mjs
           node --experimental-strip-types scripts/check-ci-recurrence.mjs
           node --experimental-strip-types scripts/check-repo-draft.mjs
