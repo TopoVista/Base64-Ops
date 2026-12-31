@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {applyPatch} from "diff";
+import {compareWorkflows,reviewText} from "../src/pages/workflow-studio/source-compare.ts";
 import {SAMPLE,SAMPLE_ID,inspect,addDependency,digest} from "../src/pages/workflow-studio/source-graph.ts";
 let count=0;const check=(fn)=>{fn();count++};
 const baseline=inspect(SAMPLE);
@@ -39,3 +41,62 @@ check(()=>assert.notEqual(diff.candidate,SAMPLE));
 assert.notEqual(await digest(SAMPLE),await digest(diff.candidate));count++;
 for(const original of [SAMPLE,crlf]){const result=addDependency(original,"lint","test",SAMPLE_ID);check(()=>assert.equal(applyPatch(original,result.patch),result.candidate));}
 console.log("Source graph: "+count+" assertions passed.");
+
+const snap=source=>({name:"review.yml",source});
+const next=SAMPLE.replace("  test:\n","  test:\n    needs: [lint]\n");
+const review=await compareWorkflows(snap(SAMPLE),snap(next));
+check(()=>assert.equal(review.bytesChanged,true));
+check(()=>assert.equal(review.providerVerified,false));
+check(()=>assert.equal(review.executed,false));
+check(()=>assert.equal(review.base.sha256.length,64));
+check(()=>assert.equal(review.base.sha256,createHash("sha256").update(SAMPLE).digest("hex")));
+check(()=>assert.deepEqual(review.changes.map(c=>[c.id,c.kind,c.fields]),[["test","modified",["needs"]]]));
+check(()=>assert.deepEqual(review.edgesAdded,[{from:"lint",to:"test"}]));
+check(()=>assert.deepEqual(review.edgesRemoved,[]));
+check(()=>assert.deepEqual(review.impact,{base:["build","test"],head:["build","test"]}));
+check(()=>assert.equal(review.triggerChanged,false));
+check(()=>assert.doesNotMatch(JSON.stringify(review),/echo test fixture/));
+check(()=>assert.doesNotMatch(reviewText(review),/echo test fixture/));
+const comments=await compareWorkflows(snap(SAMPLE),snap(SAMPLE+"# comment only\n"));
+check(()=>assert.equal(comments.bytesChanged,true));
+check(()=>assert.deepEqual(comments.changes,[]));
+const eventChange=await compareWorkflows(snap(SAMPLE),snap(SAMPLE.replace("workflow_dispatch","pull_request")));
+check(()=>assert.equal(eventChange.triggerChanged,true));
+check(()=>assert.deepEqual(eventChange.changes,[]));
+for(const source of [
+ SAMPLE.replace("  test:\n","  test:\n    if: always()\n"),
+ SAMPLE.replace("  test:\n","  test:\n    strategy: {matrix: {node: [18,20]}}\n"),
+ SAMPLE.replace("  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo test fixture","  test:\n    uses: ./.github/workflows/test.yml"),
+]){
+ const value=await compareWorkflows(snap(SAMPLE),snap(source));
+ check(()=>assert.equal(value.impact,null));
+ check(()=>assert.equal(value.changes.length,1));
+}
+for(const source of [SAMPLE.replace("needs: [test]","needs: [missing]"),SAMPLE.replace("  test:","  test: &alias"),SAMPLE.replace("  build:","  build:\n    needs: lint"),"name: malformed\njobs: [oops]"]){
+ const value=await compareWorkflows(snap(SAMPLE),snap(source));
+ check(()=>assert.equal(value.changes,null));
+ check(()=>assert.equal(value.edgesAdded,null));
+ check(()=>assert.equal(value.impact,null));
+ check(()=>assert.equal(value.head.sha256.length,64));
+}
+const remove=await compareWorkflows(snap(next),snap(SAMPLE));
+check(()=>assert.deepEqual(remove.edgesRemoved,[{from:"lint",to:"test"}]));
+const inert=await compareWorkflows(snap(SAMPLE),snap(SAMPLE.replace("echo test fixture","echo UNIQUE_PRIVATE_RAW_VALUE")));
+check(()=>assert.deepEqual(inert.changes.map(c=>c.fields),[["steps"]]));
+check(()=>assert.doesNotMatch(JSON.stringify(inert),/UNIQUE_PRIVATE_RAW_VALUE/));
+check(()=>assert.doesNotMatch(reviewText(inert),/UNIQUE_PRIVATE_RAW_VALUE/));
+const pathFilterBase=SAMPLE.replace("on: [workflow_dispatch]","on:\n  pull_request:\n    paths: [src/**]");
+const pathFilterHead=pathFilterBase.replace("src/**","src/**, docs/**");
+const filterReview=await compareWorkflows(snap(pathFilterBase),snap(pathFilterHead));
+check(()=>assert.deepEqual(filterReview.triggerChanges,[{event:"pull_request",kind:"modified",fields:["paths"]}]));
+check(()=>assert.doesNotMatch(reviewText(filterReview),/docs\/\*\*/));
+const sameTrigger=await compareWorkflows(snap(SAMPLE),snap(SAMPLE.replace("on: [workflow_dispatch]","on: workflow_dispatch")));
+check(()=>assert.equal(sameTrigger.triggerChanged,false));
+const changedPerm=await compareWorkflows(snap(SAMPLE),snap(SAMPLE.replace("contents: read","contents: write")));
+check(()=>assert.deepEqual(changedPerm.workflowFieldsChanged,["permissions"]));
+const extra=SAMPLE+"  docs:\n    runs-on: ubuntu-latest\n    steps: [{run: echo fixture}]\n";
+const addJob=await compareWorkflows(snap(SAMPLE),snap(extra));
+check(()=>assert.deepEqual(addJob.changes.map(c=>[c.id,c.kind]),[["docs","added"]]));
+const removedJob=await compareWorkflows(snap(extra),snap(SAMPLE));
+check(()=>assert.deepEqual(removedJob.changes.map(c=>[c.id,c.kind]),[["docs","removed"]]));
+console.log("Source graph and read-only comparison: "+count+" assertions passed.");
