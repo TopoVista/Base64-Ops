@@ -37,7 +37,7 @@ jobs:
           docker run --detach --rm --name base64-lexgen-ci-fixture \
             --cpus 1 --memory 1g \
             --publish 127.0.0.1:27027:27017 \
-            --tmpfs /data/db:rw,size=512m --tmpfs /data/configdb:rw,size=64m \
+            --tmpfs /data/db:rw,size=2g --tmpfs /data/configdb:rw,size=64m \
             mongo:8.0.40-noble@sha256:1330e3debc7dd71e268736767218376a66726de6bd8a0c401eaf15291204b181 \
             mongod --replSet base64lexgen --bind_ip_all --wiredTigerCacheSizeGB 0.25
           for i in $(seq 1 40); do
