@@ -459,3 +459,44 @@ async def test_prepared_empty_distinct_from_missing_and_corrupt_marker():
     db.manifests.rows[0]["revision"] = "b" * 40
     with pytest.raises(GenerationIntegrityError, match="revision binding"):
         await store.get_receipt(SCOPE, key)
+
+
+@pytest.mark.parametrize("damage", ["missing", "null", "missing-kind", "null-kind"])
+async def test_bound_kind_and_marker_corruption_refused(damage):
+    db, store = await setup()
+    key = str(uuid4())
+    reservation = await store.reserve(SCOPE, key, requested_revision=REV)
+    row = db.manifests.rows[0]
+    assert row["requestKind"] == "revision_bound"
+    if damage == "missing":
+        row.pop("requestedRevision")
+    elif damage == "null":
+        row["requestedRevision"] = None
+    elif damage == "missing-kind":
+        row.pop("requestKind")
+    else:
+        row["requestKind"] = None
+    with pytest.raises(GenerationIntegrityError):
+        await store.get_receipt(SCOPE, key)
+    with pytest.raises(GenerationIntegrityError):
+        await store.reserve(SCOPE, key)
+    with pytest.raises(GenerationConflict):
+        await store.stage_and_publish(
+            replace(reservation.permit, requested_revision=None), REV, CHUNKS, truncated=False
+        )
+    assert db.chunks.rows == []
+
+
+async def test_historical_unmarked_legacy_receipt_not_bound():
+    db, store = await setup()
+    key = str(uuid4())
+    reservation = await store.reserve(SCOPE, key)
+    assert db.manifests.rows[0]["requestKind"] == "legacy_unbound"
+    db.manifests.rows[0].pop("requestKind")
+    # Historical unmarked row has no evidence of original request kind.
+    assert (await store.get_receipt(SCOPE, key)).revision is None
+    assert (await store.reserve(SCOPE, key)).permit is None
+    with pytest.raises(GenerationConflict):
+        await store.reserve(SCOPE, key, requested_revision=REV)
+    with pytest.raises(GenerationConflict):
+        await store.stage_and_publish(reservation.permit, REV, CHUNKS, truncated=False)
