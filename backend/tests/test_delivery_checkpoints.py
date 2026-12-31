@@ -4,10 +4,12 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 
 from app.schemas.delivery import DeliveryPlan, ProposedFileChange
 from app.schemas.replay import ReplayApproval
-from app.services import delivery_service
+from app.schemas.session import ApprovalDecisionRequest, CommitMessageUpdateRequest
+from app.services import delivery_service, session_service
 from app.services.delivery_service import DeliveryService, canonical_json, content_hash
 from app.services.session_service import _public_approval
 
@@ -18,12 +20,41 @@ URL = "https://github.com/TopoVista/local-fixture.git"
 
 def matches(row, query):
     for key, expected in query.items():
+        if key == "$or":
+            if not any(matches(row, option) for option in expected):
+                return False
+            continue
         value = row
         for component in key.split("."):
             value = value.get(component) if isinstance(value, dict) else None
-        if value != expected:
+        if isinstance(expected, dict) and "$in" in expected:
+            if value not in expected["$in"]:
+                return False
+        elif value != expected:
             return False
     return True
+
+
+class Cursor:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def sort(self, *_args):
+        return self
+
+    async def to_list(self, limit):
+        return deepcopy(self.rows[:limit])
+
+
+class ReadCollection:
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+
+    async def find_one(self, query, **_kwargs):
+        return next((deepcopy(row) for row in self.rows if matches(row, query)), None)
+
+    def find(self, query, *_args):
+        return Cursor([row for row in self.rows if matches(row, query)])
 
 
 class Approvals:
@@ -32,10 +63,16 @@ class Approvals:
         self.fail_phase = None
         self.lose_cas = False
         self.apply_then_raise = False
+        self.lose_failure_cas = False
+        self.failure_updates = 0
+        self.additional = []
         self.phases = []
 
-    async def find_one(self, query):
-        return deepcopy(self.row) if matches(self.row, query) else None
+    async def find_one(self, query, **_kwargs):
+        return next((deepcopy(row) for row in [self.row, *self.additional] if matches(row, query)), None)
+
+    def find(self, query, *_args):
+        return Cursor([row for row in [self.row, *self.additional] if matches(row, query)])
 
     async def find_one_and_update(self, query, update, **_kwargs):
         assert query["user_id"] == self.row["user_id"]
@@ -44,6 +81,12 @@ class Approvals:
         assert query["delivery_plan_id"] == self.row["delivery_plan_id"]
         assert query["approval_hash"] == self.row["approval_hash"]
         data = update["$set"]
+        if data.get("status") == "failed":
+            self.failure_updates += 1
+            if self.lose_failure_cas or not matches(self.row, query):
+                return None
+            self.row.update(deepcopy(data))
+            return deepcopy(self.row)
         phase = data["execution_checkpoint"]["phase"]
         if query["status"] == "executing":
             assert "execution_checkpoint.phase" in query
@@ -68,22 +111,31 @@ class Plans:
     def __init__(self, plan):
         self.plan = plan
 
-    async def find_one(self, query):
-        assert query["session_id"] == self.plan["session_id"]
+    async def find_one(self, query, **_kwargs):
+        assert (query.get("session_id") or query.get("sessionId")) == self.plan["session_id"]
         return deepcopy(self.plan) if matches(self.plan, query) else None
 
 
-class Results:
+class Results(ReadCollection):
     def __init__(self):
-        self.rows = []
+        super().__init__()
+        self.insert_attempts = 0
+        self.fail_after_insert = False
+        self.lose_update = False
 
     async def insert_one(self, value):
+        self.insert_attempts += 1
         self.rows.append(deepcopy(value))
+        if self.fail_after_insert:
+            raise OSError("synthetic result acknowledgement lost")
 
     async def update_one(self, query, update):
-        for row in self.rows:
-            if matches(row, query):
-                row.update(deepcopy(update["$set"]))
+        if not self.lose_update:
+            for row in self.rows:
+                if matches(row, query):
+                    row.update(deepcopy(update["$set"]))
+                    return SimpleNamespace(matched_count=1)
+        return SimpleNamespace(matched_count=0)
 
 
 @pytest.fixture
@@ -100,18 +152,22 @@ def circuit(tmp_path, monkeypatch):
         repository_id=URL, base_branch="main", base_sha=BASE, title="Synthetic edit", rationale="Local fixture",
         files=[change], validation_steps=[], risk_level="low", created_at=datetime.now(UTC),
     )
-    document = plan.model_dump()
+    document = {**plan.model_dump(), "userId": plan.user_id, "sessionId": plan.session_id}
     document["files"] = [{**change.model_dump(), "proposed_content": change.proposed_content}]
     payload = service.approval_payload(plan, "create_draft_pull_request", {})
     import hashlib
     approval = {
         **payload, "id": "approval-1", "user_id": plan.user_id, "session_id": plan.session_id,
         "approval_hash": hashlib.sha256(canonical_json(payload).encode()).hexdigest(), "status": "approved",
+        "userId": plan.user_id, "sessionId": plan.session_id, "deliveryPlanId": plan.id, "run_id": plan.run_id,
     }
     db = SimpleNamespace(approvals=Approvals(approval), delivery_plans=Plans(document), delivery_results=Results())
     monkeypatch.setattr(delivery_service, "get_db", lambda: db)
     events = []
-    settings = {"branch": "main", "sha": BASE, "pr_error": False, "push_error": False, "receipt_error": False}
+    settings = {
+        "branch": "main", "sha": BASE, "pr_error": False, "push_error": False, "receipt_error": False,
+        "push_unsuccessful": False, "commit_unsuccessful": False,
+    }
     async def authorize(*_args, **_kwargs):
         return None
     monkeypatch.setattr(delivery_service.PolicyAuthorityService, "assert_execution_authorized", authorize)
@@ -136,12 +192,16 @@ def circuit(tmp_path, monkeypatch):
         return []
     def commit(_path, _title):
         check("commit_local")
+        if settings["commit_unsuccessful"]:
+            return {"success": False, "output": "synthetic known local failure"}
         settings["sha"] = COMMIT
         return {"success": True}
     def push(_path, _branch):
         check("push_remote")
         if settings["push_error"]:
             raise OSError("synthetic unconfirmed push")
+        if settings["push_unsuccessful"]:
+            return {"success": False, "output": "synthetic unconfirmed push status"}
         return {"success": True}
     async def provider(_user, method, _path, **kwargs):
         check("create_pr")
@@ -255,3 +315,116 @@ def test_ambiguous_checkpoint_write_does_not_run_side_effect(circuit):
     assert checkpoint["phase"] == "create_pr" and checkpoint["push_reported_success"] is True
     assert "create_pr" not in events and not db.delivery_results.rows
     assert run()["status"] == "already_processed"
+
+
+def reader_db(db):
+    session = {"_id": "fixture-session", "userId": "fixture-user", "slugId": "fixture", "repoUrl": URL}
+    snapshot = {
+        "userId": "fixture-user", "sessionId": "fixture-session", "runId": "run-1",
+        "deliveryPlan": {"id": "dpl_123456789012"},
+        "approvals": [{"id": "approval-1", "status": "pending"}],
+    }
+    db.sessions = ReadCollection([session])
+    db.investigations = ReadCollection([snapshot])
+    db.messages = ReadCollection()
+    db.run_traces = ReadCollection()
+    db.trace_spans = ReadCollection()
+    db.evidence = ReadCollection()
+    return session
+
+
+def test_canonical_session_and_replay_never_claim_incomplete_success(circuit, monkeypatch):
+    db, events, _settings, run, _target = circuit
+    db.approvals.fail_phase = "complete"
+    assert run()["status"] == "partial"
+    assert db.delivery_results.rows[0]["status"] == "success"  # retained signed result
+    session = reader_db(db)
+    monkeypatch.setattr(session_service, "get_db", lambda: db)
+    monkeypatch.setattr(session_service, "get_settings", lambda: SimpleNamespace(ci_auto_refresh_seconds=0))
+    center = asyncio.run(session_service.get_session_by_slug("fixture-user", "fixture"))["commandCenter"]
+    assert center["deliveryResult"]["status"] == "partial"
+    assert center["deliveryResult"]["completion_verified"] is False
+    assert center["deliveryResult"]["recorded_result_status"] == "success"
+    assert center["deliveryResult"]["pull_request_number"] == 17
+    assert center["approvals"][0]["status"] == "executing"
+    replay = asyncio.run(session_service._rebuild_run_replay(user_id="fixture-user", session=session, run_id="run-1"))
+    assert replay["delivery_result"]["status"] == "partial"
+    assert replay["delivery_result"]["completion_verified"] is False
+    assert replay["delivery_result"]["recorded_result_status"] == "success"
+    assert replay["delivery_result"]["pull_request_number"] == 17
+    assert replay["approval"]["execution_checkpoint"]["outcome"] == "outcome_not_verified"
+    assert db.delivery_results.rows[0]["status"] == "success" and events.count("create_pr") == 1
+
+
+def test_same_plan_reapproval_and_title_change_fenced_before_workspace(circuit, monkeypatch):
+    db, events, _settings, run, _target = circuit
+    db.approvals.fail_phase = "create_pr"
+    assert run()["status"] == "partial"
+    reader_db(db)
+    monkeypatch.setattr(session_service, "get_db", lambda: db)
+    async def forbidden(*_args, **_kwargs):
+        pytest.fail("unexpected workspace or replacement approval")
+    monkeypatch.setattr(session_service.WorkspaceService, "ensure_workspace", forbidden)
+    monkeypatch.setattr(session_service.DeliveryService, "create_approval", forbidden)
+    # Even a pre-existing pending replacement must not be reused.
+    db.approvals.additional.append({
+        "userId": "fixture-user", "sessionId": "fixture-session", "deliveryPlanId": "dpl_123456789012",
+        "status": "pending", "action_type": "create_draft_pull_request", "id": "stale-pending",
+    })
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(session_service.request_delivery_approval("fixture-user", "fixture", "dpl_123456789012"))
+    assert error.value.status_code == 409
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(session_service.update_delivery_commit_message(
+            "fixture-user", "fixture", "dpl_123456789012", CommitMessageUpdateRequest(commitMessage="New title"),
+        ))
+    assert error.value.status_code == 409 and "create_pr" not in events
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(session_service.decide_approval(
+            "fixture-user", "fixture", "stale-pending", ApprovalDecisionRequest(decision="approve"),
+        ))
+    assert error.value.status_code == 409 and "create_pr" not in events
+
+
+def test_other_plan_bound_executing_approval_stops_effects(circuit):
+    db, events, _settings, run, _target = circuit
+    db.approvals.additional.append({
+        **deepcopy(db.approvals.row), "id": "older-approval", "status": "executing",
+        "execution_checkpoint": {"phase": "push_remote"},
+    })
+    assert run()["status"] == "partial" and events == [] and not db.delivery_results.rows
+
+
+def test_unsuccessful_push_is_unverified_not_terminal_failure(circuit):
+    db, events, settings, run, _target = circuit
+    settings["push_unsuccessful"] = True
+    assert run()["status"] == "partial"
+    assert db.approvals.row["status"] == "executing"
+    assert db.approvals.row["execution_checkpoint"]["phase"] == "push_remote"
+    assert "create_pr" not in events and not db.delivery_results.rows
+
+
+@pytest.mark.parametrize("failure", ["insert_ack", "receipt", "result_cas", "approval_cas"])
+def test_failed_local_delivery_records_once_and_uncertain_persistence_stays_fenced(circuit, failure):
+    db, events, settings, run, _target = circuit
+    settings["commit_unsuccessful"] = True
+    db.delivery_results.fail_after_insert = failure == "insert_ack"
+    db.delivery_results.lose_update = failure == "result_cas"
+    db.approvals.lose_failure_cas = failure == "approval_cas"
+    settings["receipt_error"] = failure == "receipt"
+    result = run()
+    assert result["status"] == "partial" and db.approvals.row["status"] == "executing"
+    assert db.delivery_results.insert_attempts == 1 and len(db.delivery_results.rows) == 1
+    assert "push_remote" not in events
+    assert run()["status"] == "already_processed" and db.delivery_results.insert_attempts == 1
+
+
+def test_unresolved_nested_snapshot_is_projected_without_mutating_evidence(circuit):
+    db, _events, _settings, run, _target = circuit
+    db.approvals.fail_phase = "complete"
+    run()
+    nested = {"status": "success", "result": deepcopy(db.delivery_results.rows[0])}
+    projection = session_service._project_unresolved_delivery(nested, db.approvals.row)
+    assert projection["status"] == projection["result"]["status"] == "partial"
+    assert projection["recorded_result_status"] == "success" and projection["pull_request_number"] == 17
+    assert nested["status"] == nested["result"]["status"] == "success"

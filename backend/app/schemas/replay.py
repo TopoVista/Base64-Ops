@@ -144,6 +144,8 @@ class ReplayValidationResult(ReplayPublicModel):
 class ReplayDeliveryResult(ReplayPublicModel):
     id: str | None = None
     status: str | None = None
+    completion_verified: bool | None = None
+    recorded_result_status: Literal["success", "failed", "partial"] | None = None
     failure_stage: str | None = None
     branch_name: str | None = None
     commit_sha: str | None = None

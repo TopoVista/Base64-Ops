@@ -36,6 +36,18 @@ class DeliveryCheckpointUnavailable(RuntimeError):
     """Do not perform another side effect when durable progress is uncertain."""
 
 
+async def unresolved_delivery_approval(db, *, user_id: str, session_id: str, plan_id: str) -> dict[str, Any] | None:
+    """Find a same-plan execution whose outcome still requires human review."""
+    return await db.approvals.find_one({
+        "user_id": user_id, "session_id": session_id, "delivery_plan_id": plan_id,
+        "action_type": "create_draft_pull_request",
+        "$or": [
+            {"status": "executing"},
+            {"status": "failed", "execution_checkpoint.phase": {"$in": ["push_remote", "create_pr", "record_result"]}},
+        ],
+    })
+
+
 def content_hash(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -356,6 +368,10 @@ class DeliveryService:
         })
         if not plan:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Delivery plan not found")
+        if await unresolved_delivery_approval(
+            db, user_id=user_id, session_id=approval["session_id"], plan_id=approval["delivery_plan_id"]
+        ):
+            return self._interrupted()
         reason = self.validate_binding(approval, plan, repo_path)
         if reason:
             await db.approvals.update_one(
@@ -439,7 +455,7 @@ class DeliveryService:
             locked = await self._checkpoint(locked, "push_remote", commit_sha=commit_sha)
             pushed = self.workspace.push_branch(repo_path, branch)
             if not pushed["success"]:
-                return await self._fail(locked, typed_plan, "push", pushed["output"], validation)
+                return self._interrupted()
 
             locked = await self._checkpoint(locked, "create_pr", push_reported_success=True)
             owner, repo = self._owner_repo(repo_url)
@@ -517,33 +533,37 @@ class DeliveryService:
         document = result.model_dump()
         document["_id"] = result.id
         document["user_id"] = approval["user_id"]
-        await get_db().delivery_results.insert_one(document)
+        # A failure record is attempted once. Any uncertain write, signer
+        # outage or failed CAS leaves the execution fenced for review.
         try:
+            db = get_db()
+            await db.delivery_results.insert_one(document)
             ledger_receipt = await AssuranceLedgerService().record_delivery_receipt(
                 plan=plan, approval=approval, result=result
             )
-            await get_db().delivery_results.update_one(
+            persisted = await db.delivery_results.update_one(
                 {"_id": result.id, "user_id": approval["user_id"]},
-                {
-                    "$set": {
-                        "ledgerReceiptId": ledger_receipt["id"],
-                        "ledgerManifestHash": ledger_receipt["manifestHash"],
-                    }
-                },
+                {"$set": {
+                    "ledgerReceiptId": ledger_receipt["id"],
+                    "ledgerManifestHash": ledger_receipt["manifestHash"],
+                }},
             )
+            if persisted.matched_count != 1:
+                return self._interrupted()
             document["ledgerReceiptId"] = ledger_receipt["id"]
             document["ledgerManifestHash"] = ledger_receipt["manifestHash"]
+            finished = await db.approvals.find_one_and_update(
+                {
+                    **self._execution_scope(approval), "status": "executing",
+                    "execution_checkpoint.phase": approval["execution_checkpoint"]["phase"],
+                },
+                {"$set": {"status": "failed", "executed_at": utc_now()}},
+                return_document=ReturnDocument.AFTER,
+            )
+            if not finished:
+                return self._interrupted()
         except Exception:
-            # The failed delivery result is durable even during a secondary
-            # signer outage. It never becomes a successful authorization.
-            pass
-        await get_db().approvals.update_one(
-            {
-                **self._execution_scope(approval), "status": "executing",
-                "execution_checkpoint.phase": approval["execution_checkpoint"]["phase"],
-            },
-            {"$set": {"status": "failed", "executed_at": utc_now()}},
-        )
+            return self._interrupted()
         reason = self.redactor.redact(detail)
         if approval.get("execution_checkpoint"):
             reason += " Earlier local or remote effects may exist; review the checkpoint before a new attempt."
