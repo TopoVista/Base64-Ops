@@ -48,6 +48,7 @@ try {
    const navBounds=await page.locator(".ws-top").evaluate(el=>({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right,viewport:document.documentElement.clientWidth}));
    assert.ok(Math.abs(navBounds.left)<=1&&Math.abs(navBounds.right-navBounds.viewport)<=1,JSON.stringify(navBounds));
    await page.screenshot({path:join(artifacts,"editorial-entry-"+width+".png"),animations:"disabled"});
+   assert.ok((await preview.locator("summary").boundingBox()).height>=44);
    await preview.locator("summary").focus();
    await preview.locator("summary").press("Enter");
    assert.equal(await preview.locator("dd code").count(),2);

@@ -63,7 +63,7 @@
 .be-reach { display:flex; gap:8px 14px; flex-wrap:wrap; justify-content:space-between; align-items:baseline; }
 .be-reach span { color:var(--be-muted); font-size:14px; }
 .be-reach code { color:var(--be-text); }
-.be-provenance summary { color:var(--be-blue); cursor:pointer; min-height:32px; padding-block:6px; }
+.be-provenance summary { color:var(--be-blue); cursor:pointer; min-height:44px; padding-block:10px; }
 .be-provenance dl { padding:10px 12px; background:var(--be-inset); border:1px solid var(--be-line); border-radius:4px; }
 .be-provenance dt { color:var(--be-muted); font-size:12px; }
 .be-provenance dd { margin:4px 0 10px; }
