@@ -33,7 +33,7 @@ let count=0;const check=f=>{f();count++};
 let html=render();
 check(()=>assert.match(html,/<textarea[^>]+placeholder="Ask for a repo diagnosis/));
 check(()=>assert.match(html,/aria-label="Run repository investigation"/));
-check(()=>assert.match(html,/Reindex RAG/));
+check(()=>assert.match(html,/Reindex RAG \(lexical\)/));
 check(()=>assert.match(html,/>main</));
 check(()=>assert.doesNotMatch(html,/Dictate|voice input|speech recognition|microphone/i));
 html=render({status:"streaming"});
@@ -63,4 +63,25 @@ function scan(dir){
  }
 }
 scan(path.join(__dirname,"../src"));count++;
-console.log("Text-only composer: "+count+" SSR and source checks passed.");
+const apiText=fs.readFileSync(path.join(__dirname,"../src/lib/api.ts"),"utf8");
+const start=apiText.indexOf("export const reindexSessionRag"),end=apiText.indexOf("export const getSessionRagSources",start);
+assert.ok(start>=0&&end>start);
+const lexicalCode=ts.transpileModule(apiText.slice(start,end),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const lexicalExports={},requests=[];
+let response={data:{success:true,lexicalOnly:true,vectorIndexed:false,indexed:1,status:"ready"}};
+const backend={post:async (url,payload)=>{requests.push({url,payload});if(response instanceof Error)throw response;return response;}};
+vm.runInNewContext(lexicalCode,{exports:lexicalExports,API:backend,isAxiosError:e=>!!e.response});
+(async()=>{
+ const reindex=lexicalExports.reindexSessionRag;
+ assert.equal((await reindex("fixture")).lexicalOnly,true);
+ assert.equal(requests[0].url,"/session/fixture/rag/reindex-lexical");
+ assert.equal(requests[0].payload.lexicalOnly,true);
+ response=Object.assign(new Error("Not Found"),{response:{status:404}});
+ await assert.rejects(reindex("fixture"),/No legacy reindex was attempted/);
+ assert.equal(requests.length,2);
+ response={data:{success:true,indexed:1,vectorIndexed:true}};
+ await assert.rejects(reindex("fixture"),/did not confirm lexical-only/);
+ assert.equal(requests.length,3);
+ assert.ok(requests.every(r=>r.url.endsWith("/rag/reindex-lexical")));
+ console.log("Text-only composer: "+count+" SSR and source checks passed; lexical endpoint explicitly confirmed or failed closed without fallback.");
+})().catch(e=>{console.error(e);process.exitCode=1;});

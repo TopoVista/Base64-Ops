@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import type { AuthResponse } from "@/types/auth.type";
 import API from "./axios-client";
 import { getAccessToken } from "./axios-client";
@@ -313,10 +314,22 @@ export const reindexSessionRag = async (
   reason?: string;
   storage?: "lexical" | "vector";
   vectorWarning?: string;
+  lexicalOnly?: boolean;
+  vectorIndexed?: boolean;
   truncated?: boolean;
 }> => {
-  const response = await API.post(`/session/${slugId}/rag/reindex`, repository);
-  return response.data;
+  try {
+    const response = await API.post(`/session/${slugId}/rag/reindex-lexical`, { ...repository, lexicalOnly: true });
+    if (response.data.success && (response.data.lexicalOnly !== true || response.data.vectorIndexed === true)) {
+      throw new Error("Backend did not confirm lexical-only indexing.");
+    }
+    return response.data;
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 404) {
+      throw new Error("Lexical-only reindex is unavailable for this workspace or backend version. No legacy reindex was attempted.");
+    }
+    throw error;
+  }
 };
 
 export const getSessionRagSources = async (

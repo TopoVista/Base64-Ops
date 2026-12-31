@@ -31,7 +31,7 @@ from app.schemas.session import (
     CreatePullRequestRequest,
     SessionChatRequest,
 )
-from app.services.background_job_service import BackgroundJobService
+from app.services.background_job_service import BackgroundJobService, ReindexModeConflict
 from app.services.candidate_verification_service import (
     CandidateVerificationService,
     verification_approval_is_bound,
@@ -1575,6 +1575,7 @@ async def reindex_session(
     *,
     repo_url: str | None = None,
     default_branch: str | None = None,
+    lexical_only: bool = False,
 ) -> dict:
     """Index an existing session or create a repository-only session first.
 
@@ -1608,6 +1609,29 @@ async def reindex_session(
             status_code=status.HTTP_409_CONFLICT,
             detail="This session is already bound to a different repository.",
         )
+    if get_settings().indexing_mode.lower() == "queued":
+        try:
+            job = await BackgroundJobService().enqueue_reindex(
+                user_id=user_id, session_id=session["_id"], lexical_only=lexical_only
+            )
+        except ReindexModeConflict as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        if not job["deduplicated"]:
+            await db.sessions.update_one(
+                {"_id": session["_id"], "userId": user_id},
+                {"$set": {
+                    "indexStatus": "queued", "indexError": None,
+                    "indexTruncated": False, "indexJobId": job["id"],
+                }},
+            )
+        return {
+            "success": True,
+            "status": "queued",
+            "indexed": 0,
+            "jobId": job["id"],
+            "lexicalOnly": lexical_only,
+            "reason": "Repository indexing was queued and will continue in the background.",
+        }
     try:
         await db.sessions.update_one(
             {"_id": session["_id"]},
@@ -1615,19 +1639,6 @@ async def reindex_session(
         )
     except PyMongoError as exc:
         return {"success": False, "status": "failed", "indexed": 0, "reason": index_failure_reason(exc)}
-    if get_settings().indexing_mode.lower() == "queued":
-        job = await BackgroundJobService().enqueue_reindex(user_id=user_id, session_id=session["_id"])
-        await db.sessions.update_one(
-            {"_id": session["_id"]},
-            {"$set": {"indexStatus": "queued", "indexTruncated": False, "indexJobId": job["id"]}},
-        )
-        return {
-            "success": True,
-            "status": "queued",
-            "indexed": 0,
-            "jobId": job["id"],
-            "reason": "Repository indexing was queued and will continue in the background.",
-        }
     try:
         repo_path, _repo_name = await WorkspaceService().ensure_workspace(
             user_id,
@@ -1636,7 +1647,7 @@ async def reindex_session(
             session.get("defaultBranch") or "main",
         )
         result = await RagService().index_workspace(
-            session, repo_path, revision=WorkspaceService().head_commit(repo_path)
+            session, repo_path, revision=WorkspaceService().head_commit(repo_path), lexical_only=lexical_only
         )
         reason = "Repository contains no supported indexable files." if not result.get("indexed") else None
         index_status = "ready" if result.get("indexed") else "empty"

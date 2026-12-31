@@ -109,6 +109,23 @@ async def reindex(
         slug_id,
         repo_url=payload.repoUrl if payload else None,
         default_branch=payload.defaultBranch if payload else None,
+        lexical_only=payload.lexicalOnly if payload else False,
+    )
+
+
+@router.post("/{slug_id}/rag/reindex-lexical")
+async def reindex_lexical(
+    slug_id: str,
+    payload: RepositoryIndexRequest | None = None,
+    user: dict = Depends(get_current_user),
+) -> dict:
+    # A distinct endpoint makes older backend versions fail closed (404)
+    # rather than silently ignore the client opt-out during rollout.
+    return await reindex_session(
+        user["_id"], slug_id,
+        repo_url=payload.repoUrl if payload else None,
+        default_branch=payload.defaultBranch if payload else None,
+        lexical_only=True,
     )
 
 

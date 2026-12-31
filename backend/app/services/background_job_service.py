@@ -14,6 +14,10 @@ from app.utils.datetime import utc_now
 from app.utils.ids import new_id
 
 
+class ReindexModeConflict(Exception):
+    """A different active indexing mode cannot safely be relabeled or replaced."""
+
+
 class BackgroundJobService:
     """A deliberately narrow Mongo-backed queue.
 
@@ -38,24 +42,33 @@ class BackgroundJobService:
         )
         await db.background_jobs.create_index("completedAt", expireAfterSeconds=60 * 60 * 24 * 30)
 
-    async def enqueue_reindex(self, *, user_id: str, session_id: str) -> dict[str, Any]:
+    async def enqueue_reindex(
+        self, *, user_id: str, session_id: str, lexical_only: bool = False
+    ) -> dict[str, Any]:
         db = get_db()
         dedupe_key = f"reindex:{user_id}:{session_id}"
         existing = await db.background_jobs.find_one(
             {"dedupeKey": dedupe_key, "status": {"$in": ["queued", "running"]}},
-            projection={"_id": 1, "status": 1},
+            projection={"_id": 1, "status": 1, "payload.lexicalOnly": 1, "type": 1},
         )
         if existing:
+            if lexical_only and (
+                existing.get("type") != "reindex_repository_lexical"
+                or (existing.get("payload") or {}).get("lexicalOnly") is not True
+            ):
+                raise ReindexModeConflict(
+                    "Another index is already running; retry lexical-only indexing after it finishes."
+                )
             return {"id": existing["_id"], "status": existing["status"], "deduplicated": True}
         now = utc_now()
         job = {
             "_id": new_id("job_"),
             "role": "indexer",
-            "type": "reindex_repository",
+            "type": "reindex_repository_lexical" if lexical_only else "reindex_repository",
             "status": "queued",
             "dedupeKey": dedupe_key,
             "userId": user_id,
-            "payload": {"sessionId": session_id},
+            "payload": {"sessionId": session_id, **({"lexicalOnly": True} if lexical_only else {})},
             "attempts": 0,
             "availableAt": now,
             "createdAt": now,
@@ -66,9 +79,16 @@ class BackgroundJobService:
             await db.background_jobs.insert_one(job)
         except DuplicateKeyError:
             existing = await db.background_jobs.find_one(
-                {"activeDedupeKey": dedupe_key}, projection={"_id": 1, "status": 1}
+                {"activeDedupeKey": dedupe_key}, projection={"_id": 1, "status": 1, "payload.lexicalOnly": 1, "type": 1}
             )
             if existing:
+                if lexical_only and (
+                    existing.get("type") != "reindex_repository_lexical"
+                    or (existing.get("payload") or {}).get("lexicalOnly") is not True
+                ):
+                    raise ReindexModeConflict(
+                        "Another index is already running; retry lexical-only indexing after it finishes."
+                    ) from None
                 return {"id": existing["_id"], "status": existing["status"], "deduplicated": True}
             raise
         return {"id": job["_id"], "status": job["status"], "deduplicated": False}

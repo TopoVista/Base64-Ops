@@ -435,7 +435,7 @@ const ChatInterface = ({
     },
     onSuccess: (data) => {
       const message = data.status === "queued"
-        ? "Repository indexing was queued and will continue in the background."
+        ? "Lexical-only indexing queued (no external embeddings during reindex)."
         : data.success
           ? `Index ready for the inspected checkout (remote freshness unknown): ${data.indexed} repository chunks are available${data.storage ? ` through ${data.storage} retrieval` : ""}.${data.truncated ? " The index is a bounded partial corpus; direct inspection remains available for excluded files." : ""}${data.vectorWarning ? ` ${data.vectorWarning}` : ""}`
           : `Indexing did not complete: ${data.reason ?? "no supported repository files were found."}`;
@@ -463,7 +463,7 @@ const ChatInterface = ({
   const startReindex = () => {
     setIndexStatus("indexing");
     setIndexTruncated(false);
-    setIndexStatusMessage("Indexing repository files…");
+    setIndexStatusMessage("Indexing repository files for lexical retrieval (no external embeddings).");
     reindexMutation.mutate();
   };
 
