@@ -15,7 +15,6 @@ import { GitBranch, ShieldCheck, Square, Terminal, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useClerkApiToken } from "@/components/clerk-token-provider";
-import {LocalDictationButton} from "./local-dictation-button";
 
 type SelectedRepo = {
   value: string;
@@ -145,7 +144,6 @@ const ChatInput = ({
           }}
         />
 
-        {!isDemo&&<LocalDictationButton scope={repo?JSON.stringify([repo.value,branchName]):null} disabled={isWorking||!!pendingApproval||!repo} onDraft={text=>setValue(current=>current?current+" "+text:text)}/>}
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
           <div className="flex flex-wrap items-center gap-2">
             {isGithubConnected ? (
