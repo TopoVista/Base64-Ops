@@ -109,6 +109,19 @@ class ReplayDeliveryPlan(ReplayPublicModel):
     candidateVerification: ReplayCandidateVerification | None = None
 
 
+class ReplayExecutionCheckpoint(ReplayPublicModel):
+    phase: Literal[
+        "prepare_branch", "apply_patch", "validate", "commit_local", "push_remote",
+        "create_pr", "record_result", "complete",
+    ]
+    outcome: Literal["completed", "outcome_not_verified"]
+    updated_at: str | None = None
+    branch: str | None = None
+    local_commit_sha: str | None = None
+    push_reported_success: bool | None = None
+    pr_number: int | None = None
+
+
 class ReplayApproval(ReplayPublicModel):
     id: str | None = None
     status: str | None = None
@@ -117,6 +130,7 @@ class ReplayApproval(ReplayPublicModel):
     created_at: str | None = None
     approved_at: str | None = None
     executed_at: str | None = None
+    execution_checkpoint: ReplayExecutionCheckpoint | None = None
 
 
 class ReplayValidationResult(ReplayPublicModel):
@@ -130,6 +144,8 @@ class ReplayValidationResult(ReplayPublicModel):
 class ReplayDeliveryResult(ReplayPublicModel):
     id: str | None = None
     status: str | None = None
+    completion_verified: bool | None = None
+    recorded_result_status: Literal["success", "failed", "partial"] | None = None
     failure_stage: str | None = None
     branch_name: str | None = None
     commit_sha: str | None = None

@@ -40,7 +40,12 @@ from app.services.ci_investigation_service import CIInvestigationService
 from app.services.ci_request_intent import extract_ci_request_intent
 from app.services.ci_run_resolution_service import CIRunResolutionService
 from app.services.counterfactual_verification_service import CounterfactualVerificationService
-from app.services.delivery_service import DeliveryService, content_hash
+from app.services.delivery_service import (
+    DELIVERY_EXECUTION_PHASES,
+    DeliveryService,
+    content_hash,
+    unresolved_delivery_approval,
+)
 from app.services.evidence_service import EvidenceService
 from app.services.github_service import resolve_authorized_repository
 from app.services.patch_engine import PatchEngine, PatchSafetyError
@@ -400,6 +405,19 @@ async def get_session_by_slug(user_id: str, slug_id: str) -> dict:
                 # the original investigation. The canonical pending records
                 # are the only actions the reviewer may still take.
                 approvals = resolved_approvals
+            unresolved = await unresolved_delivery_approval(
+                db, user_id=user_id, session_id=session["_id"], plan_id=plan_id
+            )
+            if unresolved:
+                delivery_result = _project_unresolved_delivery(delivery_result, unresolved)
+                # Canonical pending non-delivery approvals can still be shown;
+                # never resurrect a stale draft-PR approval from a snapshot.
+                approvals = [
+                    item for item in current_approvals if item.get("action_type") == "dispatch_candidate_verification"
+                ]
+                safe_unresolved = _public_approval(unresolved)
+                if safe_unresolved:
+                    approvals.append(safe_unresolved)
         command_center = {
             "runId": latest.get("runId"),
             "repository": latest.get("repository", {}),
@@ -1168,6 +1186,13 @@ async def update_delivery_commit_message(
     plan = await db.delivery_plans.find_one({"id": plan_id, "userId": user_id, "sessionId": session["_id"]})
     if not plan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Delivery plan not found")
+    if await unresolved_delivery_approval(db, user_id=user_id, session_id=session["_id"], plan_id=plan_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Previous delivery outcome is not verified. Review retained evidence; replacement approval is blocked."
+            ),
+        )
     message = payload.commitMessage.strip()
     if not message:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Commit message is required")
@@ -1207,6 +1232,13 @@ async def request_delivery_approval(user_id: str, slug_id: str, plan_id: str) ->
     plan = await db.delivery_plans.find_one({"id": plan_id, "userId": user_id, "sessionId": session["_id"]})
     if not plan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Delivery plan not found")
+    if await unresolved_delivery_approval(db, user_id=user_id, session_id=session["_id"], plan_id=plan_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Previous delivery outcome is not verified. Review retained evidence; replacement approval is blocked."
+            ),
+        )
 
     existing = await db.approvals.find_one(
         {
@@ -1313,6 +1345,13 @@ async def decide_approval(user_id: str, slug_id: str, approval_id: str, payload:
         )
         return {"approval": {**approval, "status": "reject"}, "message": serialize_doc(message)}
     if approval.get("deliveryPlanId") and approval.get("action_type") == "create_draft_pull_request":
+        if await unresolved_delivery_approval(
+            db, user_id=user_id, session_id=session["_id"], plan_id=approval["deliveryPlanId"]
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Previous delivery outcome is not verified. Review retained evidence; execution is blocked.",
+            )
         authorizing = await db.approvals.find_one_and_update(
             {"id": approval_id, "userId": user_id, "status": "pending"},
             {"$set": {"status": "authorizing", "decision": decision, "updatedAt": utc_now()}},
@@ -1972,6 +2011,29 @@ def _public_approval(approval: dict[str, Any] | None) -> dict[str, Any] | None:
     if not approval:
         return None
     value = serialize_doc(approval) or {}
+    checkpoint = value.get("execution_checkpoint")
+    public_checkpoint = None
+    if isinstance(checkpoint, dict) and checkpoint.get("phase") in DELIVERY_EXECUTION_PHASES:
+        phase = checkpoint["phase"]
+        branch = checkpoint.get("branch")
+        sha = checkpoint.get("local_commit_sha")
+        pr = checkpoint.get("pr_number")
+        updated = checkpoint.get("updated_at")
+        public_checkpoint = {
+            "phase": phase,
+            "outcome": (
+                "completed" if phase == "complete" and value.get("status") == "executed" else "outcome_not_verified"
+            ),
+            "updated_at": (
+                updated if isinstance(updated, str) and re.fullmatch(r"[0-9T:+.Z-]{10,40}", updated) else None
+            ),
+            "branch": (
+                branch if isinstance(branch, str) and re.fullmatch(r"base64/[A-Za-z0-9_-]{1,12}", branch) else None
+            ),
+            "local_commit_sha": sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None,
+            "push_reported_success": True if checkpoint.get("push_reported_success") is True else None,
+            "pr_number": pr if isinstance(pr, int) and not isinstance(pr, bool) and pr > 0 else None,
+        }
     return {
         "id": _safe_replay_text(value.get("id")),
         "status": _safe_replay_text(value.get("status")),
@@ -1980,7 +2042,37 @@ def _public_approval(approval: dict[str, Any] | None) -> dict[str, Any] | None:
         "created_at": _safe_replay_text(value.get("created_at") or value.get("createdAt")),
         "approved_at": _safe_replay_text(value.get("approved_at") or value.get("approvedAt")),
         "executed_at": _safe_replay_text(value.get("executed_at") or value.get("executedAt")),
+        "execution_checkpoint": public_checkpoint,
     }
+
+
+_UNRESOLVED_DELIVERY_NOTICE = (
+    "Delivery completion is not verified; earlier effects and recorded receipts may exist. "
+    "Review retained evidence before any new action."
+)
+
+
+def _project_unresolved_delivery(delivery: dict[str, Any] | None, approval: dict[str, Any]) -> dict[str, Any]:
+    # Copy the display record, not the signed result. Observed commit/PR evidence
+    # stays available; incomplete execution must never read back as success.
+    projection = dict(delivery or {})
+    nested = projection.get("result")
+    observed_result = nested if isinstance(nested, dict) else projection
+    if observed_result.get("status") in ("success", "failed", "partial"):
+        projection["recorded_result_status"] = observed_result["status"]
+    if isinstance(nested, dict):
+        projection["result"] = {**nested, "status": "partial", "completion_verified": False}
+        for key in ("branch_name", "commit_sha", "pull_request_number", "pull_request_url"):
+            if not projection.get(key) and nested.get(key) is not None:
+                projection[key] = nested[key]
+    projection.update({"status": "partial", "reason": _UNRESOLVED_DELIVERY_NOTICE, "completion_verified": False})
+    checkpoint = (_public_approval(approval) or {}).get("execution_checkpoint") or {}
+    for output, observed in (
+        ("branch_name", "branch"), ("commit_sha", "local_commit_sha"), ("pull_request_number", "pr_number"),
+    ):
+        if not projection.get(output) and checkpoint.get(observed) is not None:
+            projection[output] = checkpoint[observed]
+    return projection
 
 
 def _public_delivery_result(delivery: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -2009,6 +2101,11 @@ def _public_delivery_result(delivery: dict[str, Any] | None) -> dict[str, Any] |
         "pull_request_url": _safe_replay_text(value.get("pull_request_url")),
         "validation_results": validation,
         "created_at": _safe_replay_text(value.get("created_at")),
+        "completion_verified": False if value.get("completion_verified") is False else None,
+        "recorded_result_status": (
+            value["recorded_result_status"]
+            if value.get("recorded_result_status") in ("success", "failed", "partial") else None
+        ),
     }
 
 
@@ -2256,6 +2353,14 @@ async def _rebuild_run_replay(
         delivery = snapshot.get("deliveryResult")
 
     limitations: list[str] = []
+    if resolved_plan_id:
+        unresolved = await unresolved_delivery_approval(
+            db, user_id=user_id, session_id=session_id, plan_id=resolved_plan_id
+        )
+        if unresolved:
+            approval = unresolved
+            delivery = _project_unresolved_delivery(delivery, unresolved)
+            limitations.append(_UNRESOLVED_DELIVERY_NOTICE)
     if not trace:
         limitations.append(
             "Trace telemetry was not recorded for this historical run; persisted investigation data is shown."
@@ -2428,6 +2533,15 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
         # read-only CI observer later writes a follow-up status update.
         for result in delivery_results:
             delivery_by_plan.setdefault(str(result.get("delivery_plan_id")), result)
+    # One existence lookup per distinct visible plan (at most bounded_limit).
+    # A truncated result-set query could miss a plan when older duplicate
+    # approvals consume the cap. Read only the exact scoped approval ID field.
+    unresolved_plan_ids = {
+        plan_id for plan_id in dict.fromkeys(plan_ids)
+        if await unresolved_delivery_approval(
+            db, user_id=user_id, session_id=session_id, plan_id=plan_id, metadata_only=True,
+        ) is not None
+    }
     impact_plan_ids: set[str] = set()
     impact_collection = getattr(db, "change_impact_analyses", None)
     if plan_ids and impact_collection is not None:
@@ -2463,6 +2577,10 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
         delivery_result = _safe_replay_dict(
             delivery_by_plan.get(str(delivery_plan.get("id"))) or snapshot.get("deliveryResult")
         )
+        delivery_status = (
+            "partial" if str(delivery_plan.get("id")) in unresolved_plan_ids
+            else _safe_replay_text(delivery_result.get("status"))
+        )
         title = (
             _safe_replay_text(delivery_plan.get("title"))
             or _safe_replay_text(investigation.get("summary"))
@@ -2476,7 +2594,7 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
                 snapshot.get("createdAt") or (trace.get("started_at") if trace else None)
             ),
             "status": (
-                _safe_replay_text(delivery_result.get("status"))
+                delivery_status
                 or (_safe_replay_text(trace.get("status")) if trace else None)
                 or _safe_replay_text(investigation.get("status"))
                 or "completed"
@@ -2486,7 +2604,7 @@ async def list_session_runs(user_id: str, slug_id: str, limit: int = 50) -> dict
             "evidence_count": len(_dict_items(snapshot.get("evidence"))),
             "has_trace": bool(trace),
             "ci_run_id": _safe_replay_int(ci.get("run_id")),
-            "delivery_status": _safe_replay_text(delivery_result.get("status")),
+            "delivery_status": delivery_status,
             "has_change_impact": str(delivery_plan.get("id")) in impact_plan_ids,
         }
     for run_id, trace in trace_by_run.items():
