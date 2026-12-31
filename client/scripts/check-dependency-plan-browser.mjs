@@ -101,6 +101,17 @@ try {
    await page.getByText("View only:",{exact:false}).waitFor();
    assert.equal(await page.getByRole("button",{name:"Preview dependency"}).isEnabled(),false);
    assert.equal(await page.getByRole("button",{name:/alpha Line/}).count(),1);
+   // Long, real-world-shaped identifiers must never overlap their source metadata.
+   await page.locator('input[type="file"]').setInputFiles({name:"long-label.yml",mimeType:"text/yaml",buffer:Buffer.from("name: Read-only long identifiers\non: [push]\njobs:\n  llvm-independent-correctness:\n    runs-on: ubuntu-latest\n    steps: [{run: echo fixture}]\n  llvm-jit-runtime-smoke:\n    needs: llvm-independent-correctness\n    runs-on: ubuntu-latest\n    steps: [{run: echo fixture}]\n")});
+   const longNode=page.getByRole("button",{name:/llvm-independent-correctness Line/});
+   await longNode.waitFor();
+   const boxes=await longNode.evaluate(node=>{const a=node.getBoundingClientRect(),b=node.querySelector("strong").getBoundingClientRect(),c=node.querySelector("small").getBoundingClientRect();return {nodeTop:a.top,nodeBottom:a.bottom,titleTop:b.top,titleBottom:b.bottom,captionTop:c.top,captionBottom:c.bottom};});
+   assert.ok(boxes.titleTop>=boxes.nodeTop && boxes.titleBottom<=boxes.captionTop+1 && boxes.captionBottom<=boxes.nodeBottom,"Long node label overlaps metadata "+JSON.stringify(boxes));
+   assert.equal(await longNode.getAttribute("title"),"llvm-independent-correctness");
+   await longNode.click();
+   await page.getByRole("heading",{name:"llvm-independent-correctness"}).waitFor();
+   await page.screenshot({path:join(artifacts,"source-graph-long-label-"+width+".png"),animations:"disabled",fullPage:true});
+   assert.equal(await page.getByRole("button",{name:"Preview dependency"}).isEnabled(),false);
    const sourceGeometry=await page.evaluate(()=>({page:document.documentElement.clientWidth,content:document.documentElement.scrollWidth}));
    assert.ok(sourceGeometry.content<=sourceGeometry.page+1,"Source graph horizontal overflow "+JSON.stringify(sourceGeometry));
    assert.deepEqual(unexpected,[],`${width}: unexpected non-local browser requests blocked`);
