@@ -224,7 +224,8 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
           data.session.defaultBranch ??
           "branch unavailable"}
       </span>
-      <span className="font-mono">SHA {shortSha(repo?.commit_sha)}</span>
+      <span className="font-mono">Investigation revision {shortSha(repo?.commit_sha)}</span>
+      <span>Remote HEAD: not verified · Index freshness: unknown</span>
       <Badge
         variant="outline"
         className={
@@ -233,7 +234,7 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
             : ""
         }
       >
-        Index {data.session.indexStatus ?? "not started"}
+        Last index status {data.session.indexStatus ?? "not started"}
       </Badge>
       <button
         type="button"
@@ -293,13 +294,13 @@ function Overview({ data }: { data: SingleSessionResponse }) {
               </dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Current SHA</dt>
+              <dt className="text-muted-foreground">Investigation revision</dt>
               <dd className="font-mono">
                 {shortSha(s?.repository?.commit_sha)}
               </dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Index</dt>
+              <dt className="text-muted-foreground">Last index status</dt>
               <dd>{data.session.indexStatus ?? "not started"}</dd>
             </div>
           </dl>
@@ -419,7 +420,7 @@ function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
                   <p className="mt-1 text-muted-foreground">
                     Run SHA{" "}
                     <span className="font-mono">{shortSha(ci.head_sha)}</span> ·
-                    Current SHA{" "}
+                    Local checkout at investigation{" "}
                     <span className="font-mono">
                       {shortSha(ci.current_head_sha)}
                     </span>
@@ -705,7 +706,7 @@ function Knowledge({
         <Panel title="Index and repository map" icon={BookOpen}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <dt className="text-muted-foreground">Index status</dt>
+              <dt className="text-muted-foreground">Last index status</dt>
               <dd>{data.session.indexStatus ?? "not started"}</dd>
             </div>
             <div className="flex justify-between">
@@ -1848,9 +1849,7 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
           <Panel title="Repository workspace unavailable" icon={AlertTriangle}>
             <p className="text-sm leading-6 text-muted-foreground">{detail}</p>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Base64 recreates an incomplete local workspace automatically. If
-              GitHub denies access, reconnect GitHub and ensure this repository
-              is included in the OAuth grant.
+              The local checkout could not be verified. Existing repository evidence may be historical. If GitHub denies access, review the connected account; do not assume remote HEAD is current.
             </p>
             <button
               type="button"

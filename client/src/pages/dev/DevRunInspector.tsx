@@ -520,7 +520,7 @@ export default function DevRunInspector() {
               </span>
             </p>
             <p>
-              Current SHA:{" "}
+              Local checkout at investigation:{" "}
               <span className="font-mono text-foreground">
                 {ci_investigation.current_head_sha?.slice(0, 12) ??
                   "Unavailable"}

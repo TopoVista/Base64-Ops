@@ -60,7 +60,7 @@ type SelectedRepo = {
 const EMPTY_MESSAGES: AgentMessage[] = [];
 
 const EmptyState = () => (
-  <div className="flight-start"><div className="flight-start-main"><RadioTower className="flight-start-icon" aria-hidden="true"/><h1>Begin an investigation.</h1><p>Select a GitHub repository below. Use evidence from the codebase, CI output and runbooks to understand a failure before reviewing any proposed changes.</p><Link to="/incidents" className="flight-start-link">Review existing failure evidence <ExternalLink size={15}/></Link></div><ol className="flight-start-sequence"><li><span>1</span><div><strong>Bind the repository</strong><p>Select a branch and index its source.</p></div></li><li><span>2</span><div><strong>Inspect the evidence</strong><p>Distinguish the failed revision from current HEAD.</p></div></li><li><span>3</span><div><strong>Review any proposed action</strong><p>Writes require explicit approval; collecting evidence is not verification.</p></div></li></ol></div>
+  <div className="flight-start"><div className="flight-start-main"><RadioTower className="flight-start-icon" aria-hidden="true"/><h1>Begin an investigation.</h1><p>Select a GitHub repository below. Use evidence from the codebase, CI output and runbooks to understand a failure before reviewing any proposed changes.</p><Link to="/incidents" className="flight-start-link">Review existing failure evidence <ExternalLink size={15}/></Link></div><ol className="flight-start-sequence"><li><span>1</span><div><strong>Bind the repository</strong><p>Select a branch and index its source.</p></div></li><li><span>2</span><div><strong>Inspect the evidence</strong><p>Distinguish the failed revision from the recorded checkout.</p></div></li><li><span>3</span><div><strong>Review any proposed action</strong><p>Writes require explicit approval; collecting evidence is not verification.</p></div></li></ol></div>
 );
 
 const MessageBubble = ({ message }: { message: AgentMessage }) => {
@@ -157,7 +157,7 @@ const EvidencePanel = ({ evidence, ciSummary }: { evidence: EvidenceItem[]; ciSu
       <article className="rounded-2xl border border-cyan-300/20 bg-cyan-300/[0.04] p-3">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-cyan-200">GitHub Actions failure</p>
         <p className="mt-1 text-sm font-medium text-zinc-100">{ciSummary.workflow_name ?? "Workflow"} · run #{ciSummary.run_id}</p>
-        <p className="mt-1 text-xs text-zinc-500">Run SHA {ciSummary.head_sha.slice(0, 7)} · Current HEAD {ciSummary.current_head_sha?.slice(0, 7) ?? "Unavailable"}</p>
+        <p className="mt-1 text-xs text-zinc-500">Run SHA {ciSummary.head_sha.slice(0, 7)} · Checkout at investigation {ciSummary.current_head_sha?.slice(0, 7) ?? "Unavailable"}</p>
         <p className="mt-2 text-xs text-cyan-100">{formatCiApplicability(ciSummary.applicability)}</p>
         {ciSummary.applicability_reason ? <p className="mt-1 text-xs text-zinc-400">{ciSummary.applicability_reason}</p> : null}
         {ciSummary.limitations.length ? <p className="mt-2 text-xs text-amber-200">Limited CI visibility: {ciSummary.limitations.join(" ")}</p> : null}
@@ -171,7 +171,7 @@ const EvidencePanel = ({ evidence, ciSummary }: { evidence: EvidenceItem[]; ciSu
           <p className="text-[10px] font-semibold uppercase tracking-wide text-cyan-200">GitHub Actions failure</p>
           <p className="mt-1 text-sm font-medium text-zinc-100">{ci.metadata?.workflow_name ?? "Workflow"} · run #{ci.metadata?.workflow_run_id ?? "?"}</p>
           <p className="mt-1 text-xs text-zinc-400">Failed job: {ci.metadata?.job_name ?? "unknown"}{ci.metadata?.failed_step ? ` · ${ci.metadata.failed_step}` : ""}</p>
-          <p className="mt-1 text-xs text-zinc-500">Run SHA {ci.commitSha?.slice(0, 7) ?? "unknown"}{current?.commitSha ? ` · Current HEAD ${current.commitSha.slice(0, 7)}` : ""}</p>
+          <p className="mt-1 text-xs text-zinc-500">Run SHA {ci.commitSha?.slice(0, 7) ?? "unknown"}{current?.commitSha ? ` · Recorded comparison ${current.commitSha.slice(0, 7)}` : ""}</p>
           {ci.metadata?.state === "failed_run" && current ? <p className="mt-2 text-xs text-amber-200">Historical CI evidence; compare the workflow evidence before preparing a change.</p> : null}
         </article>
       );
@@ -437,7 +437,7 @@ const ChatInterface = ({
       const message = data.status === "queued"
         ? "Repository indexing was queued and will continue in the background."
         : data.success
-          ? `Index ready: ${data.indexed} repository chunks are available${data.storage ? ` through ${data.storage} retrieval` : ""}.${data.truncated ? " The index is a bounded partial corpus; direct inspection remains available for excluded files." : ""}${data.vectorWarning ? ` ${data.vectorWarning}` : ""}`
+          ? `Index ready for the inspected checkout (remote freshness unknown): ${data.indexed} repository chunks are available${data.storage ? ` through ${data.storage} retrieval` : ""}.${data.truncated ? " The index is a bounded partial corpus; direct inspection remains available for excluded files." : ""}${data.vectorWarning ? ` ${data.vectorWarning}` : ""}`
           : `Indexing did not complete: ${data.reason ?? "no supported repository files were found."}`;
       setIndexStatusMessage(message);
       setIndexStatus(data.status ?? (data.success ? "ready" : "failed"));
@@ -536,6 +536,7 @@ const ChatInterface = ({
             </div>
           </ScrollArea>
 
+          {!isDemo && isGithubConnected ? <p className="mx-auto w-full max-w-5xl px-4 pt-2 text-xs text-muted-foreground" role="status">{githubReposError ? "GitHub was previously linked; repository access could not be verified. See the connection error below." : "GitHub previously linked · Repository listings may be cached; current access is not verified."}</p> : null}
           <ChatInput
             status={status}
             repo={repo}
@@ -576,12 +577,12 @@ const ChatInterface = ({
                     <span className="text-zinc-500">Stack</span>
                     <span className="text-zinc-200">FastAPI · LangGraph</span>
                   </div>
-                  {repositoryContext?.commit_sha ? <div className="flex items-center justify-between gap-3"><span className="text-zinc-500">Current SHA</span><span className="font-mono text-xs text-zinc-200">{repositoryContext.commit_sha.slice(0, 12)}</span></div> : null}
+                  {repositoryContext?.commit_sha ? <div className="flex items-center justify-between gap-3"><span className="text-zinc-500">Investigation revision</span><span className="font-mono text-xs text-zinc-200">{repositoryContext.commit_sha.slice(0, 12)}</span></div> : null}
                   {repositoryContext?.file_count ? <div className="flex items-center justify-between gap-3"><span className="text-zinc-500">Repository map</span><span className="text-zinc-200">{repositoryContext.file_count} files / {repositoryContext.ci_files?.length ?? 0} CI</span></div> : null}
                 </div>
               </div>
               <TimelinePanel timeline={timeline} />
-              <div className="rounded-3xl border border-border bg-card p-4 shadow-sm"><PanelTitle icon={<Search className="size-4" />} title="Repository Index" /><p className="mt-2 text-xs text-zinc-200">{indexStatus === "indexing" ? "Indexing in progress…" : indexStatus === "ready" ? indexTruncated ? "Index ready with a bounded partial corpus; direct inspection remains available for excluded files." : "Index ready for retrieval." : indexStatus === "empty" ? "No supported indexable files were found; direct inspection remains available." : indexStatus === "failed" ? `Indexing failed: ${indexStatusMessage ?? "see recovery guidance below."}` : "Not indexed yet. The agent can use bounded direct read-only inspection."}</p></div>
+              <div className="rounded-3xl border border-border bg-card p-4 shadow-sm"><PanelTitle icon={<Search className="size-4" />} title="Repository Index" /><p className="mt-2 text-xs text-zinc-200">{indexStatus === "indexing" ? "Indexing in progress…" : indexStatus === "ready" ? indexTruncated ? "Last index ready with a bounded partial corpus; freshness is unverified. Direct inspection remains available for excluded files." : "Last index ready for retrieval; remote freshness is not verified." : indexStatus === "empty" ? "No supported indexable files were found; direct inspection remains available." : indexStatus === "failed" ? `Indexing failed: ${indexStatusMessage ?? "see recovery guidance below."}` : "Not indexed yet. The agent can use bounded direct read-only inspection."}</p></div>
               <SourcesPanel sources={sources} />
               <EvidencePanel evidence={evidence} ciSummary={ciSummary} />
               <InvestigationPanel investigation={investigation} />

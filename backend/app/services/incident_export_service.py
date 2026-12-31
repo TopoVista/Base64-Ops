@@ -95,7 +95,7 @@ def incident_export_markdown(export: dict[str, Any]) -> str:
         f"- Repository: {incident.get('repositoryName') or 'Unavailable'}",
         f"- Workflow run: #{incident.get('workflowRunId') or 'Unavailable'}",
         f"- Failed-run SHA: `{incident.get('headSha') or 'Unavailable'}`",
-        f"- Current SHA: `{incident.get('currentHeadSha') or 'Unavailable'}`",
+        f"- Local checkout at investigation: `{incident.get('currentHeadSha') or 'Unavailable'}`",
         f"- Status: {incident.get('status') or 'Unavailable'}",
         f"- Evidence strength: {incident.get('evidenceStrength') or 'Unavailable'}",
         "",
