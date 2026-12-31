@@ -107,6 +107,7 @@ jobs:
           node --experimental-strip-types scripts/check-workflow-recipe.mjs
           node --experimental-strip-types scripts/check-workflow-recipe-compare.mjs
           node --experimental-strip-types scripts/check-dependency-plan.mjs
+          node --experimental-strip-types scripts/check-source-graph.mjs
 
       - name: Frontend Build
         run: |
