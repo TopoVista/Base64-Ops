@@ -7,6 +7,7 @@ const SignInPage = lazy(() => import("@/pages/auth/sign-in"));
 const SignUpPage = lazy(() => import("@/pages/auth/sign-up"));
 const WorkflowStudio = lazy(() => import("@/pages/workflow-studio"));
 const SourceGraph = lazy(() => import("@/pages/workflow-studio/source-graph-page"));
+const SourceCompare = lazy(() => import("@/pages/workflow-studio/source-compare-page"));
 const CiReview = lazy(() => import("@/pages/ci-review"));
 const CapacityPlanner = lazy(() => import("@/pages/capacity-planner"));
 const LandingPage = lazy(() => import("@/pages/landing"));
@@ -50,6 +51,7 @@ export const PUBLIC_ROUTES = {
   LEGACY: "/legacy",
   CI_REVIEW: "/ci-review",
   SOURCE_GRAPH: "/source-graph",
+  SOURCE_COMPARE: "/source-graph/compare",
   DEMO: "/demo",
   GUIDE: "/guide",
 };
@@ -107,6 +109,7 @@ export const publicRoutesPaths = [
   },
   { path: PUBLIC_ROUTES.CI_REVIEW, element: CiReview },
   { path: PUBLIC_ROUTES.SOURCE_GRAPH, element: SourceGraph },
+  { path: PUBLIC_ROUTES.SOURCE_COMPARE, element: SourceCompare },
   {
     path: PUBLIC_ROUTES.LEGACY,
     element: LandingPage,
