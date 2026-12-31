@@ -5,8 +5,7 @@ import {compareWorkflows,reviewText,type LocalSnapshot,type Review} from "./sour
 import "./source-graph.css";
 import "./source-compare.css";
 
-const FIXTURE_BASE="name: Synthetic review\non: [workflow_dispatch]\npermissions:\n  contents: read\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps: [{run: echo fixture}]\n  test:\n    runs-on: ubuntu-latest\n    steps: [{run: echo fixture}]\n  build:\n    needs: [test]\n    runs-on: ubuntu-latest\n    steps: [{run: echo fixture}]\n";
-const FIXTURE_HEAD=FIXTURE_BASE.replace("  test:\n","  test:\n    needs: [lint]\n");
+import { SYNTHETIC_BASE, SYNTHETIC_HEAD } from "./source-compare-fixture";
 function download(review:Review){
  const url=URL.createObjectURL(new Blob([JSON.stringify(review,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="base64-workflow-comparison.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -26,7 +25,7 @@ export default function SourceCompare(){
    const source=new TextDecoder("utf-8",{fatal:true}).decode(bytes);if(ticket===loads.current[which])setter({name:file.name,source});
   }catch(e){if(ticket===loads.current[which])setError(e instanceof Error?e.message:"File import failed.");}
  }
- function loadFixture(){reset();setFixture(true);setBase({name:"review.yml",source:FIXTURE_BASE});setHead({name:"review.yml",source:FIXTURE_HEAD});setSameWorkflow(true);}
+ function loadFixture(){reset();setFixture(true);setBase(SYNTHETIC_BASE);setHead(SYNTHETIC_HEAD);setSameWorkflow(true);}
  async function compare(){
   if(!base||!head||!sameWorkflow||(!allowed&&!fixture))return;
   invalidate();const ticket=sequence.current;setBusy(true);
