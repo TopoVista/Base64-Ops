@@ -56,6 +56,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GraphSourceText } from "@/components/graph-source-text";
+import { GraphSnapshotEvidence } from "./graph-snapshot-evidence";
 
 const sections = [
   "overview",
@@ -2195,7 +2196,7 @@ function DependencyGraphExplorer({
 
 function DependencyGraph({ slugId }: { slugId: string }) {
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
-  const { data: intelligenceStatus } = useQuery({
+  const intelligence = useQuery({
     queryKey: ["session-engineering-graph-status", slugId],
     queryFn: () => getSessionEngineeringGraphStatus(slugId),
     retry: false,
@@ -2209,49 +2210,22 @@ function DependencyGraph({ slugId }: { slugId: string }) {
     queryFn: () => getSessionDependencyGraph(slugId),
     retry: false,
   });
+  const snapshotMetadata = (
+    <section className="px-6 pb-3 pt-1">
+      <Panel title="Engineering graph snapshot" icon={GitBranch}>
+        <GraphSnapshotEvidence
+          state={intelligence.error ? { phase: "error" }
+            : intelligence.isPending ? { phase: "pending" }
+            : intelligence.data?.available ? { phase: "available", snapshot: intelligence.data }
+            : { phase: "unavailable" }}
+        />
+      </Panel>
+    </section>
+  );
   if (!isPending && !error && queryData)
     return (
       <>
-        <section className="px-6 pb-3 pt-1">
-          <Panel title="Engineering graph snapshot" icon={GitBranch}>
-            {intelligenceStatus?.available ? (
-              <div className="grid gap-3 text-sm sm:grid-cols-3">
-                <div>
-                  <p className="text-xs text-muted-foreground">Revision</p>
-                  <p className="mt-1 font-mono text-xs text-foreground">
-                    {shortSha(intelligenceStatus.commit_sha)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Static facts</p>
-                  <p className="mt-1 font-medium text-foreground">
-                    {intelligenceStatus.node_count} nodes ·{" "}
-                    {intelligenceStatus.edge_count} relationships
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Coverage</p>
-                  <p className="mt-1 text-foreground">
-                    {intelligenceStatus.coverage?.parsed_files ?? 0} of{" "}
-                    {intelligenceStatus.coverage?.scanned_files ?? 0} files
-                    parsed
-                  </p>
-                </div>
-                {intelligenceStatus.limitations.length ? (
-                  <p className="sm:col-span-3 text-xs leading-5 text-muted-foreground">
-                    {intelligenceStatus.limitations.join(" ")}
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <p className="text-sm leading-6 text-muted-foreground">
-                A revision-bound engineering graph will be built the next time
-                this repository is indexed. The file graph below remains
-                available now.
-              </p>
-            )}
-          </Panel>
-        </section>
+        {snapshotMetadata}
         <DependencyGraphExplorer
           graph={queryData}
           focusedPath={focusedPath}
@@ -2264,6 +2238,8 @@ function DependencyGraph({ slugId }: { slugId: string }) {
   const fallbackGraph = queryData as DependencyGraphData | undefined;
   const data = fallbackGraph;
   return (
+    <>
+    {snapshotMetadata}
     <section className="px-6 pb-6">
       <Panel title="Repository dependency graph" icon={GitBranch}>
         {isPending ? (
@@ -2296,6 +2272,7 @@ function DependencyGraph({ slugId }: { slugId: string }) {
         )}
       </Panel>
     </section>
+    </>
   );
 }
 

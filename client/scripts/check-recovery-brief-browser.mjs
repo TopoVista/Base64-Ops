@@ -66,6 +66,26 @@ try {
    await index.getByText("State: failed",{exact:true}).waitFor();
    assert.match(await index.innerText(),/GET count: 0/);
    assert.match(await index.innerText(),/Ready route: none/);
+   await page.goto(origin+"/qa/graph-snapshot.html");
+   const graphMeta=page.getByRole("region",{name:"Engineering graph snapshot"});
+   assert.match(await graphMeta.innerText(),/12abcdef3456789012abcdef3456789012abcdef/);
+   assert.match(await graphMeta.innerText(),/139 nodes.*166 relationships/);
+   assert.match(await graphMeta.innerText(),/43 of 97 scanned files parsed/);
+   assert.match(await graphMeta.innerText(),/Not a live dependency map or proof of current remote HEAD/);
+   const graphGeometry=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+   assert.ok(graphGeometry.scroll<=graphGeometry.w+1);
+   await graphMeta.screenshot({path:join(dir,"graph-snapshot-"+width+".png"),animations:"disabled"});
+   await page.getByLabel("Scenario").selectOption("unknown");
+   assert.match(await graphMeta.innerText(),/Exact revision unknown/);
+   assert.match(await graphMeta.innerText(),/Unknown — coverage not recorded/);
+   assert.doesNotMatch(await graphMeta.innerText(),/0 of 0/);
+   await page.getByLabel("Scenario").selectOption("zero");
+   assert.match(await graphMeta.innerText(),/0 of 0 scanned files parsed/);
+   for(const [mode,expected] of [["pending","Loading stored engineering graph metadata"],["error","could not be retrieved"],["unavailable","No stored engineering graph snapshot"]]){
+      await page.getByLabel("Scenario").selectOption(mode);
+      assert.ok((await graphMeta.innerText()).includes(expected));
+      assert.doesNotMatch(await graphMeta.innerText(),/139 nodes/);
+   }
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
    console.log(`${width}: exact question, evidence navigation, historical withholding and layout passed`);
   }finally{await context.close()}
