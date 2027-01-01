@@ -16,8 +16,8 @@ const arr=(x,min,max)=>{if(!Array.isArray(x)||x.length<min||x.length>max)throw E
 const target=(x)=>{
   obj(x,["provider","projectOrServiceId","domain"],"target");
   if(!["vercel","render"].includes(x.provider))throw Error("Unsupported target");
-  token(x.projectOrServiceId,"provider target");
-  if(x.provider==="vercel"){if(typeof x.domain!=="string"||x.domain.length>253||!/^[a-z0-9.-]+$/.test(x.domain)||!x.domain.includes("."))throw Error("Canonical domain required");}
+  if(typeof x.projectOrServiceId!=="string"||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(x.projectOrServiceId))throw Error("Canonical opaque target ID required");
+  if(x.provider==="vercel"){if(typeof x.domain!=="string"||x.domain.length>253||!x.domain.includes(".")||!x.domain.split(".").every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))throw Error("Canonical domain required");}
   else if(x.domain!==null)throw Error("Render uses service ID only");
   return x;
 };
@@ -41,11 +41,12 @@ const deployment=(x)=>{
 };
 const ci=(x)=>{
   if(x===null)return;
-  obj(x,["repoId","revision","observedAt","complete","records"],"check lookup");
+  obj(x,["repoId","revision","observedAt","complete","ordering","records"],"check lookup");
   token(x.repoId,"repository ID");sha(x.revision);date(x.observedAt);bool(x.complete);
+  if(!["declared-authoritative","unknown"].includes(x.ordering))throw Error("Unknown CI ordering policy");
   for(const r of arr(x.records,0,100)){
-    obj(r,["repoId","revision","identity","attempt","recordId","state"],"check record");
-    token(r.repoId,"repository ID");sha(r.revision);identity(r.identity);count(r.attempt,1,1000000);token(r.recordId,"record ID");
+    obj(r,["repoId","revision","identity","ordinal","recordId","state"],"check record");
+    token(r.repoId,"repository ID");sha(r.revision);identity(r.identity);count(r.ordinal,1,1000000);token(r.recordId,"record ID");
     if(!["success","pending","failure","other"].includes(r.state))throw Error("Unknown check state");
   }
 };
@@ -69,14 +70,23 @@ export function parseDeclaredReleaseV2(raw){
   rejectDuplicateMembers(raw);
   if(p.schemaVersion!==2)throw Error("Only v2 pilot packets accepted");
   token(p.releaseId,"release ID");date(p.asOf);count(p.maxAgeSeconds,1,86400);count(p.maxSkewSeconds,0,p.maxAgeSeconds);
-  const names=new Set();
+  const names=new Set(), targets=new Set(), domains=new Set(), checkIds=new Map();
   for(const c of arr(p.components,1,20)){
     obj(c,["id","repoId","revision","target","requiredChecks","deployment","ci"],"component");
     token(c.id,"component ID");if(names.has(c.id))throw Error("Duplicate component");names.add(c.id);
     token(c.repoId,"repository ID");sha(c.revision);target(c.target);
+    const binding=JSON.stringify([c.target.provider,c.target.projectOrServiceId,c.target.domain]);
+    if(targets.has(binding)||c.target.provider==="vercel"&&domains.has(c.target.domain))throw Error("Duplicate target binding");
+    targets.add(binding);if(c.target.provider==="vercel")domains.add(c.target.domain);
     const keys=arr(c.requiredChecks,1,20).map(identity);
     if(new Set(keys).size!==keys.length)throw Error("Duplicate required check");
     deployment(c.deployment);ci(c.ci);
+    const localIds=new Set();
+    for(const r of c.ci?.records??[]){
+      const fingerprint=JSON.stringify([r.repoId,r.revision,identity(r.identity),r.ordinal,r.state]);
+      if(localIds.has(r.recordId)||checkIds.has(r.recordId)&&checkIds.get(r.recordId)!==fingerprint)throw Error("Conflicting or duplicate CI record identity");
+      localIds.add(r.recordId);checkIds.set(r.recordId,fingerprint);
+    }
   }
   return p;
 }
@@ -96,18 +106,22 @@ function assessDeploy(p,c){
 function assessCi(p,c){
   const d=c.ci;
   if(!d||!fresh(p,d.observedAt)||d.repoId!==c.repoId||d.revision!==c.revision||!d.complete)return finding("unknown","Missing, stale, future, incomplete or foreign CI lookup");
+  if(d.ordering!=="declared-authoritative")return finding("unknown","No uniquely comparable ordering declared for required check records");
   const result=[];
   for(const req of c.requiredChecks){
     const rows=d.records.filter(r=>r.repoId===c.repoId&&r.revision===c.revision&&identity(r.identity)===identity(req));
     if(!rows.length){result.push("incomplete");continue;}
-    const max=Math.max(...rows.map(r=>r.attempt)), latest=rows.filter(r=>r.attempt===max);
+    // Ordinals must be externally normalized across all relevant runs for this exact identity.
+    // Provider run_attempt is not comparable across independent run IDs.
+    if(new Set(rows.map(r=>r.ordinal)).size!==rows.length){result.push("unknown");continue;}
+    const max=Math.max(...rows.map(r=>r.ordinal)), latest=rows.filter(r=>r.ordinal===max);
     if(latest.length!==1){result.push("unknown");continue;}
     result.push(latest[0].state==="success"?"matched":"incomplete");
   }
-  return finding(worst(...result),"Latest declared required checks; success-only policy");
+  return finding(worst(...result),"Latest declared ordinal across comparable required checks; success-only policy");
 }
 // Accept serialized packet only, so callers cannot accidentally bypass validation.
-// All timestamps/lookup completeness and attempt authority are IMPORTER declarations.
+// All timestamps/lookup completeness and cross-run ordering authority are IMPORTER declarations.
 export function reviewDeclaredReleaseV2(raw){
   const p=parseDeclaredReleaseV2(raw), observations=[];
   const components=p.components.map(c=>{
