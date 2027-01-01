@@ -267,7 +267,9 @@ try {
    assert.equal(await sampleButton.count(),1);
    const recurrenceFocus=await page.evaluate(()=>({outline:getComputedStyle(document.activeElement).outlineStyle,color:getComputedStyle(document.activeElement).outlineColor}));
    assert.deepEqual(recurrenceFocus,{outline:"solid",color:"rgb(156, 200, 255)"});
-   assert.ok(await page.locator(".cr-table").evaluate(el=>el.scrollWidth>=el.clientWidth));
+   const recurrenceTable=await page.locator(".cr-table").evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth,page:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}));
+   assert.ok(recurrenceTable.page<=recurrenceTable.viewport+1,`Loaded recurrence overflow ${JSON.stringify(recurrenceTable)}`);
+   if(width<=390)assert.ok(recurrenceTable.scroll>recurrenceTable.client,`Expected table-only mobile scroll ${JSON.stringify(recurrenceTable)}`);
    await page.screenshot({path:join(artifacts,"recurrence-sample-"+width+".png"),animations:"disabled",fullPage:true});
    const clearHistory=page.getByRole("button",{name:"Clear",exact:true});
    await clearHistory.focus();await clearHistory.press("Enter");
