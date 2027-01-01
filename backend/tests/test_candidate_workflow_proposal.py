@@ -27,13 +27,25 @@ def fixture(root: Path, *, command: str = "npm run build", extra: str = "", dire
     (root / directory).mkdir()
     source = (
         "name: Node CI\non: [pull_request]\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
-        "    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n"
+        "    steps:\n      - uses: actions/checkout@v4\n"
+        "      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n"
         f"      - run: |\n          cd {directory}\n          npm ci\n"
         f"      - run: |\n          cd {directory}\n          {command}\n" + extra
     ).encode()
     (root / SOURCE).write_bytes(source)
-    (root / directory / "package.json").write_text(json.dumps({"scripts": {"build": "vite build"}}))
-    (root / directory / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3}))
+    (root / directory / "package.json").write_text(
+        json.dumps({"name": "fixture", "version": "1.0.0", "scripts": {"build": "vite build"}})
+    )
+    (root / directory / "package-lock.json").write_text(
+        json.dumps(
+            {
+                "name": "fixture",
+                "version": "1.0.0",
+                "lockfileVersion": 3,
+                "packages": {"": {"name": "fixture", "version": "1.0.0"}},
+            }
+        )
+    )
     git(root, "init", "-q")
     git(root, "config", "user.name", "Synthetic")
     git(root, "config", "user.email", "synthetic@example.test")
@@ -110,9 +122,7 @@ def test_owner_session_scope_and_stale_source_fail_closed(tmp_path):
     sha_a, hash_a = fixture(a)
     sha_b, hash_b = fixture(b, directory="other")
     with pytest.raises(CandidateWorkflowUnavailable, match="owner-scoped"):
-        compile_source(
-            a, sha_a, hash_a, owner="b", session="s-b", evidence_owner="a", evidence_session="s-a"
-        )
+        compile_source(a, sha_a, hash_a, owner="b", session="s-b", evidence_owner="a", evidence_session="s-a")
     with pytest.raises(CandidateWorkflowUnavailable, match="revision changed"):
         compile_source(b, sha_a, hash_a, owner="b", session="s-b")
     with pytest.raises(CandidateWorkflowUnavailable, match="source hash changed"):
@@ -139,10 +149,7 @@ def test_worktree_edit_does_not_change_pinned_source_and_existing_target_refused
     sha, digest = fixture(root)
     original = compile_source(root, sha, digest)
     (root / SOURCE).write_text("not the committed workflow")
-    assert (
-        compile_source(root, sha, digest)["proposed_content_sha256"]
-        == original["proposed_content_sha256"]
-    )
+    assert compile_source(root, sha, digest)["proposed_content_sha256"] == original["proposed_content_sha256"]
     (root / TARGET).write_text("existing unrelated local workflow")
     with pytest.raises(CandidateWorkflowUnavailable, match="already exists"):
         compile_source(root, sha, digest)
@@ -188,3 +195,116 @@ def test_generated_yaml_is_real_high_risk_create_plan_without_delivery(tmp_path)
     assert plan.files[0].proposed_hash == result["proposed_content_sha256"]
     assert not (root / TARGET).exists()
     assert not git(root, "status", "--porcelain")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda s: s.replace("      - uses: actions/checkout@v4\n", ""),
+        lambda s: s.replace(
+            "      - uses: actions/checkout@v4\n",
+            "      - uses: actions/checkout@v4\n        with:\n          ref: main\n",
+        ),
+        lambda s: s.replace(
+            "      - uses: actions/checkout@v4\n", "      - run: npm test\n      - uses: actions/checkout@v4\n"
+        ),
+        lambda s: s.replace("          npm ci\n", "          npm ci\n      - run: npm run generate\n"),
+        lambda s: s.replace("      - uses: actions/checkout@v4\n", "").replace(
+            "          node-version: 22\n", "          node-version: 22\n      - uses: actions/checkout@v4\n"
+        ),
+        lambda s: s.replace("      - run: |\n", "      - if: success()\n        run: |\n", 1),
+        lambda s: s.replace("      - run: |\n", "      - env:\n          X: y\n        run: |\n", 1),
+        lambda s: s + "      - run: npm audit\n",
+    ],
+)
+def test_unknown_prerequisites_and_sequence_abstain(tmp_path, change):
+    root = tmp_path / "repo"
+    fixture(root)
+    source = change((root / SOURCE).read_text()).encode()
+    (root / SOURCE).write_bytes(source)
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "unsupported sequence")
+    with pytest.raises(CandidateWorkflowUnavailable, match="lacks one exact"):
+        compile_source(root, git(root, "rev-parse", "HEAD"), hashlib.sha256(source).hexdigest())
+
+
+@pytest.mark.parametrize(
+    "lock",
+    [
+        {"lockfileVersion": 3},
+        {"name": "fixture", "version": "1.0.0", "lockfileVersion": 3, "packages": {}},
+        {
+            "name": "fixture",
+            "version": "1.0.0",
+            "lockfileVersion": 3,
+            "packages": {"": {"name": "different", "version": "1.0.0"}},
+        },
+        {
+            "name": "fixture",
+            "version": "1.0.0",
+            "lockfileVersion": 3,
+            "packages": {"": {"name": "fixture", "version": "1.0.0", "dependencies": {"other": "^1.0.0"}}},
+        },
+    ],
+)
+def test_invalid_lock_root_abstains(tmp_path, lock):
+    root = tmp_path / "repo"
+    _, digest = fixture(root)
+    (root / "web/package-lock.json").write_text(json.dumps(lock))
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "bad lock")
+    with pytest.raises(CandidateWorkflowUnavailable, match="manifest or lockfile"):
+        compile_source(root, git(root, "rev-parse", "HEAD"), digest)
+
+
+@pytest.mark.parametrize("race", ["head", "target"])
+def test_recheck_return_boundary(tmp_path, monkeypatch, race):
+    import app.services.candidate_workflow_proposal as module
+
+    root = tmp_path / "repo"
+    sha, digest = fixture(root)
+    original = module._validate_manifest_lock
+
+    def change_after_validation(manifest, lock):
+        original(manifest, lock)
+        if race == "head":
+            git(root, "commit", "--allow-empty", "-qm", "concurrent update")
+        else:
+            (root / TARGET).write_text("concurrent target")
+
+    monkeypatch.setattr(module, "_validate_manifest_lock", change_after_validation)
+    with pytest.raises(CandidateWorkflowUnavailable, match="revision changed|already exists"):
+        compile_source(root, sha, digest)
+    if race == "target":
+        assert (root / TARGET).read_text() == "concurrent target"
+
+
+def test_nested_workflow_not_discoverable(tmp_path):
+    import app.services.candidate_workflow_proposal as module
+
+    root = tmp_path / "repo"
+    sha, digest = fixture(root)
+    nested = ".github/workflows/nested/build.yml"
+    with pytest.raises(CandidateWorkflowUnavailable, match="Select a tracked"):
+        module.compile_node_verification(
+            repo_path=root,
+            owner_id="a",
+            session_id="s-a",
+            repository_id="repo",
+            base_sha=sha,
+            workflow_path=nested,
+            job_id="build",
+            expected_workflow_sha256=digest,
+            evidence=[
+                {
+                    "id": "e",
+                    "userId": "a",
+                    "sessionId": "s-a",
+                    "repositoryId": "repo",
+                    "commitSha": sha,
+                    "path": nested,
+                    "sourceType": "repo_file",
+                    "metadata": {"state": "current"},
+                }
+            ],
+        )

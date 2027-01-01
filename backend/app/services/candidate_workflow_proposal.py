@@ -53,17 +53,13 @@ def _git(root: Path, *args: str) -> bytes:
             timeout=5,
         )
     except (OSError, subprocess.SubprocessError):
-        raise CandidateWorkflowUnavailable(
-            "Requested immutable Git evidence is unavailable."
-        ) from None
+        raise CandidateWorkflowUnavailable("Requested immutable Git evidence is unavailable.") from None
     return result.stdout
 
 
 def _entry(root: Path, commit: str, path: str) -> tuple[str, str] | None:
     if not PATH.fullmatch(path) or any(part in {"", ".", ".."} for part in path.split("/")):
-        raise CandidateWorkflowUnavailable(
-            "Source path is outside the supported repository path policy."
-        )
+        raise CandidateWorkflowUnavailable("Source path is outside the supported repository path policy.")
     rows = _git(root, "ls-tree", "-z", commit, "--", path).rstrip(b"\x00").split(b"\x00")
     if rows == [b""]:
         return None
@@ -72,17 +68,10 @@ def _entry(root: Path, commit: str, path: str) -> tuple[str, str] | None:
     try:
         metadata, name = rows[0].split(b"\t", 1)
         mode, kind, oid = metadata.decode("ascii").split(" ")
-        if (
-            name.decode("utf-8") != path
-            or kind != "blob"
-            or mode not in {"100644", "100755"}
-            or not SHA.fullmatch(oid)
-        ):
+        if name.decode("utf-8") != path or kind != "blob" or mode not in {"100644", "100755"} or not SHA.fullmatch(oid):
             raise ValueError
     except (ValueError, UnicodeError):
-        raise CandidateWorkflowUnavailable(
-            "Source must be an exact tracked regular file."
-        ) from None
+        raise CandidateWorkflowUnavailable("Source must be an exact tracked regular file.") from None
     return mode, oid
 
 
@@ -98,10 +87,7 @@ def _blob(root: Path, commit: str, path: str, max_bytes: int) -> tuple[bytes, di
     if size < 0 or size > max_bytes:
         raise CandidateWorkflowUnavailable("Source exceeds the supported evidence limit.")
     raw = _git(root, "cat-file", "blob", oid)
-    if (
-        len(raw) != size
-        or hashlib.sha1(b"blob " + str(size).encode() + b"\0" + raw).hexdigest() != oid
-    ):
+    if len(raw) != size or hashlib.sha1(b"blob " + str(size).encode() + b"\0" + raw).hexdigest() != oid:
         raise CandidateWorkflowUnavailable("Source object integrity could not be verified.")
     return raw, {"path": path, "git_blob_oid": oid, "sha256": hashlib.sha256(raw).hexdigest()}
 
@@ -110,18 +96,14 @@ def _jobs(raw: bytes) -> dict:
     try:
         text = raw.decode("utf-8")
         if any(isinstance(token, (AnchorToken, AliasToken)) for token in yaml.scan(text)):
-            raise CandidateWorkflowUnavailable(
-                "YAML aliases and anchors are outside this supported compiler."
-            )
+            raise CandidateWorkflowUnavailable("YAML aliases and anchors are outside this supported compiler.")
         data = yaml.load(text, Loader=UniqueLoader)
     except (yaml.YAMLError, UnicodeError, RecursionError):
         raise CandidateWorkflowUnavailable("Workflow YAML cannot be safely interpreted.") from None
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), dict):
         raise CandidateWorkflowUnavailable("Workflow has no supported job definitions.")
     if set(data) - {"name", "on", "permissions", "concurrency", "jobs"}:
-        raise CandidateWorkflowUnavailable(
-            "Workflow uses additional context outside this supported compiler."
-        )
+        raise CandidateWorkflowUnavailable("Workflow uses additional context outside this supported compiler.")
     return data["jobs"]
 
 
@@ -134,12 +116,7 @@ def _working_dir(step: dict, command: str) -> str | None:
     lines = run.strip().splitlines()
     if len(lines) == 1 and lines[0] == command:
         directory = step.get("working-directory", ".")
-    elif (
-        len(lines) == 2
-        and lines[0].startswith("cd ")
-        and lines[1] == command
-        and "working-directory" not in step
-    ):
+    elif len(lines) == 2 and lines[0].startswith("cd ") and lines[1] == command and "working-directory" not in step:
         directory = lines[0][3:]
     else:
         return None
@@ -155,49 +132,78 @@ def _working_dir(step: dict, command: str) -> str | None:
 def _node_job(jobs: dict, job_id: str) -> tuple[str, str]:
     job = jobs.get(job_id)
     if not isinstance(job, dict) or set(job) - {"name", "runs-on", "steps"}:
-        raise CandidateWorkflowUnavailable(
-            "Selected job has unsupported dynamic or dependent configuration."
-        )
+        raise CandidateWorkflowUnavailable("Selected job has unsupported dynamic or dependent configuration.")
     if job.get("runs-on") not in {"ubuntu-24.04", "ubuntu-latest"}:
         raise CandidateWorkflowUnavailable("Selected job uses an unsupported runner.")
     steps = job.get("steps")
+    if not isinstance(steps, list) or len(steps) < 4 or not all(isinstance(s, dict) for s in steps):
+        raise CandidateWorkflowUnavailable("Selected job lacks one exact four-step sequence.")
+    checkout, setup, install, build = steps[:4]
     if (
-        not isinstance(steps, list)
-        or len(steps) > 80
-        or not all(isinstance(s, dict) for s in steps)
-    ):
-        raise CandidateWorkflowUnavailable("Selected job has unsupported steps.")
-    versions = []
-    for step in steps:
-        if step.get("uses") == "actions/setup-node@v4" and set(step) <= {"name", "uses", "with"}:
-            with_args = step.get("with")
-            if (
-                isinstance(with_args, dict)
-                and set(with_args) == {"node-version"}
-                and with_args["node-version"] in {"20", "22"}
-            ):
-                versions.append(with_args["node-version"])
-    installs = [
-        (i, directory)
-        for i, step in enumerate(steps)
-        if (directory := _working_dir(step, "npm ci")) is not None
-    ]
-    builds = [
-        (i, directory)
-        for i, step in enumerate(steps)
-        if (directory := _working_dir(step, "npm run build")) is not None
-    ]
-    if (
-        len(versions) != 1
-        or len(installs) != 1
-        or len(builds) != 1
-        or installs[0][0] >= builds[0][0]
-        or installs[0][1] != builds[0][1]
+        checkout.get("uses") != "actions/checkout@v4"
+        or set(checkout) - {"name", "uses", "with"}
+        or "with" in checkout
+        and checkout["with"] != {"persist-credentials": "false"}
+        or setup.get("uses") != "actions/setup-node@v4"
+        or set(setup) - {"name", "uses", "with"}
+        or not isinstance(setup.get("with"), dict)
+        or set(setup["with"]) != {"node-version"}
+        or setup["with"]["node-version"] not in {"20", "22"}
     ):
         raise CandidateWorkflowUnavailable(
-            "Selected job lacks one exact Node setup, npm ci and npm run build sequence."
+            "Selected job lacks one exact checkout and Node setup sequence at steps 1–2; review the original workflow."
         )
-    return versions[0], installs[0][1]
+    install_dir = _working_dir(install, "npm ci")
+    build_dir = _working_dir(build, "npm run build")
+    if install_dir is None or build_dir != install_dir:
+        raise CandidateWorkflowUnavailable(
+            "Selected job lacks one exact npm ci and npm run build sequence at steps 3–4; review the original workflow."
+        )
+    if len(steps) != 4:
+        raise CandidateWorkflowUnavailable(
+            "Selected job lacks one exact four-step sequence: step 5 and later are unsupported; "
+            "review the original workflow."
+        )
+    return setup["with"]["node-version"], install_dir
+
+
+def _assert_current_target(root: Path, base_sha: str) -> None:
+    if _git(root, "rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip() != base_sha:
+        raise CandidateWorkflowUnavailable("Indexed revision changed; refresh before generating.")
+    if _entry(root, base_sha, TARGET) or (root / TARGET).exists() or (root / TARGET).is_symlink():
+        raise CandidateWorkflowUnavailable("Verification workflow already exists; no overwrite is proposed.")
+    if not (root / TARGET).parent.resolve().is_relative_to(root.resolve()):
+        raise CandidateWorkflowUnavailable("Verification target resolves outside the repository.")
+
+
+def _validate_manifest_lock(manifest: Any, lockfile: Any) -> None:
+    # Structural consistency check only: no install, resolution or compatibility claim.
+    if not isinstance(manifest, dict) or not isinstance(lockfile, dict):
+        raise ValueError
+    build_script = manifest["scripts"]["build"]
+    if not isinstance(build_script, str) or not build_script.strip():
+        raise ValueError
+    if type(lockfile.get("lockfileVersion")) is not int or lockfile["lockfileVersion"] not in {2, 3}:
+        raise ValueError
+    if not isinstance(lockfile.get("packages"), dict) or "workspaces" in manifest:
+        raise ValueError
+    root = lockfile["packages"][""]
+    if not isinstance(root, dict):
+        raise ValueError
+    for key in ("name", "version"):
+        if not isinstance(manifest.get(key), str) or not manifest[key].strip():
+            raise ValueError
+        if root.get(key) != manifest[key] or lockfile.get(key) != manifest[key]:
+            raise ValueError
+    for key in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+        declared = manifest.get(key, {})
+        if not isinstance(declared, dict) or root.get(key, {}) != declared:
+            raise ValueError
+        for name, spec in declared.items():
+            if not isinstance(name, str) or not isinstance(spec, str) or not name or not spec:
+                raise ValueError
+            if not isinstance(lockfile["packages"].get("node_modules/" + name), dict):
+                raise ValueError
 
 
 def compile_node_verification(
@@ -214,9 +220,7 @@ def compile_node_verification(
 ) -> dict[str, Any]:
     """Return exact proposed YAML/diff only; no writes or provider actions."""
     if not owner_id or not session_id or not repository_id or not SHA.fullmatch(base_sha):
-        raise CandidateWorkflowUnavailable(
-            "A server-owned repository identity and full base SHA are required."
-        )
+        raise CandidateWorkflowUnavailable("A server-owned repository identity and full base SHA are required.")
     # The future service boundary must fetch records by the authenticated
     # owner/session. Never accept bare evidence IDs supplied by a browser.
     if not isinstance(evidence, list) or len(evidence) > 100:
@@ -238,53 +242,27 @@ def compile_node_verification(
     ]
     evidence_ids = list(dict.fromkeys(evidence_ids))
     if not evidence_ids:
-        raise CandidateWorkflowUnavailable(
-            "A matching owner-scoped current-source evidence record is required."
-        )
-    if (
-        _git(repo_path, "rev-parse", "--verify", "HEAD^{commit}").decode("ascii").strip()
-        != base_sha
-    ):
-        raise CandidateWorkflowUnavailable("Indexed revision changed; refresh before generating.")
-    if not workflow_path.startswith(".github/workflows/") or PurePosixPath(
+        raise CandidateWorkflowUnavailable("A matching owner-scoped current-source evidence record is required.")
+    _assert_current_target(repo_path, base_sha)
+    if PurePosixPath(workflow_path).parent.as_posix() != ".github/workflows" or PurePosixPath(
         workflow_path
     ).suffix not in {".yaml", ".yml"}:
         raise CandidateWorkflowUnavailable("Select a tracked GitHub Actions workflow.")
     workflow, workflow_receipt = _blob(repo_path, base_sha, workflow_path, MAX_WORKFLOW)
     if workflow_receipt["sha256"] != expected_workflow_sha256:
         raise CandidateWorkflowUnavailable("Workflow source hash changed; refresh the evidence.")
-    if (
-        _entry(repo_path, base_sha, TARGET)
-        or (repo_path / TARGET).exists()
-        or (repo_path / TARGET).is_symlink()
-    ):
-        raise CandidateWorkflowUnavailable(
-            "Verification workflow already exists; no overwrite is proposed."
-        )
-    if not (repo_path / TARGET).parent.resolve().is_relative_to(repo_path.resolve()):
-        raise CandidateWorkflowUnavailable("Verification target resolves outside the repository.")
     node_version, directory = _node_job(_jobs(workflow), job_id)
     prefix = "" if directory == "." else directory + "/"
     package, package_receipt = _blob(repo_path, base_sha, prefix + "package.json", MAX_PACKAGE)
     lock, lock_receipt = _blob(repo_path, base_sha, prefix + "package-lock.json", MAX_LOCKFILE)
     try:
         manifest, lockfile = json.loads(package), json.loads(lock)
-        build_script = manifest["scripts"]["build"]
-        if (
-            not isinstance(build_script, str)
-            or not build_script.strip()
-            or lockfile.get("lockfileVersion") not in {2, 3}
-        ):
-            raise ValueError
+        _validate_manifest_lock(manifest, lockfile)
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
-        raise CandidateWorkflowUnavailable(
-            "Pinned manifest or lockfile does not prove a supported build."
-        ) from None
+        raise CandidateWorkflowUnavailable("Pinned manifest or lockfile does not prove a supported build.") from None
     # Fixed command registry, never copy the arbitrary workflow command body.
     # The actual candidate can execute repo-owned package scripts: reviewer consent is essential.
-    working_dir = (
-        "" if directory == "." else f"        working-directory: {json.dumps(directory)}\n"
-    )
+    working_dir = "" if directory == "." else f"        working-directory: {json.dumps(directory)}\n"
     yaml_text = (
         "name: Base64 candidate Node build\n"
         "on:\n  workflow_dispatch:\n"
@@ -304,9 +282,10 @@ def compile_node_verification(
     )
     proposal = PatchProposal(
         summary="Add manual candidate Node build verification",
-        rationale="The selected pinned CI job declares a Node build with a committed lockfile. "
-            "Add a separate manually dispatched targeted verification workflow; "
-            "human review and repository setup are required.",
+        rationale="The selected pinned CI job declares a four-step Node build "
+        "with structurally matching lock metadata. "
+        "Add a separate manually dispatched targeted verification workflow; "
+        "human review and repository setup are required.",
         evidence_ids=evidence_ids,
         edits=[
             FileEditIntent(
@@ -318,6 +297,7 @@ def compile_node_verification(
             )
         ],
     )
+    _assert_current_target(repo_path, base_sha)
     return {
         "owner_id": owner_id,
         "session_id": session_id,
@@ -330,9 +310,7 @@ def compile_node_verification(
         "proposal": proposal.model_dump(),
         "proposed_content_sha256": hashlib.sha256(yaml_text.encode()).hexdigest(),
         "unified_diff": "".join(
-            difflib.unified_diff(
-                [], yaml_text.splitlines(keepends=True), fromfile="/dev/null", tofile="b/" + TARGET
-            )
+            difflib.unified_diff([], yaml_text.splitlines(keepends=True), fromfile="/dev/null", tofile="b/" + TARGET)
         ),
         "required_review": [
             "Confirm exact repository, base SHA, new workflow diff and package build script.",
@@ -341,7 +319,7 @@ def compile_node_verification(
             "The workflow must be reviewed and merged on the default branch before "
             "separate candidate-verification authorization.",
             "The workflow executes repository-owned npm lifecycle/build scripts after explicit approval; "
-            "it is not a sandbox and does not verify all CI.",
+            "it is not a sandbox and does not verify all CI or lockfile installability.",
             "Action version tags follow the existing repo convention and are not immutable; "
             "review/pin them according to repository policy.",
         ],
