@@ -57,6 +57,7 @@ import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GraphSourceText } from "@/components/graph-source-text";
 import { GraphSnapshotEvidence } from "./graph-snapshot-evidence";
+import { describeOverviewEvidence } from "./overview-evidence";
 
 const sections = [
   "overview",
@@ -276,18 +277,19 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
     </div>
   );
 }
-function Overview({ data }: { data: SingleSessionResponse }) {
+export function Overview({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;
   const ci = s?.ci;
-  const approval = s?.approvals?.find((a) => a.status === "pending");
+  const evidence = describeOverviewEvidence(s);
+  const approval = evidence.recordedPendingApproval;
   return (
     <>
       <PageTitle
         title="Overview"
-        description="The current operational picture for this repository, backed by the latest persisted investigation."
+        description="Latest recorded repository evidence and approval requests. Live remote revision, index freshness and active approval status are not verified."
       />
-      <div className="grid gap-4 p-6 xl:grid-cols-3">
-        <Panel title="Repository health" icon={CheckCircle2}>
+      <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 xl:grid-cols-3">
+        <Panel title="Recorded repository" icon={CheckCircle2}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">Repository</dt>
@@ -309,13 +311,16 @@ function Overview({ data }: { data: SingleSessionResponse }) {
             </div>
           </dl>
         </Panel>
-        <Panel title="Latest investigation" icon={FileSearch}>
+        <Panel title="Latest recorded investigation" icon={FileSearch}>
           {s?.investigation ? (
             <>
               <p className="text-sm font-medium">
-                {label(s.investigation.status)}
+                Recorded result: {label(s.investigation.status)}
               </p>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {evidence.approvalMismatch ? (
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{evidence.approvalMismatch}</p>
+              ) : null}
+              <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">
                 {s.investigation.summary}
               </p>
               <Link
@@ -329,28 +334,30 @@ function Overview({ data }: { data: SingleSessionResponse }) {
             <Empty>Run an investigation to create a traceable diagnosis.</Empty>
           )}
         </Panel>
-        <Panel title="Pending approval" icon={ShieldCheck}>
+        <Panel title="Approval evidence" icon={ShieldCheck}>
           {approval ? (
             <>
-              <p className="text-sm font-medium">{approval.summary}</p>
+              <p className="break-words text-sm font-medium">{approval.summary}</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                Recorded request marked pending. Active approval status is not verified. This stored request may be outdated.
+              </p>
               <p className="mt-2 text-sm text-muted-foreground">
-                Risk: {approval.riskLevel ?? "approval required"}
+                Recorded risk: {approval.riskLevel ?? "approval required"}
               </p>
               <Link
                 className="mt-3 inline-block text-sm text-primary hover:underline"
-                to={`/session/${data.session.slugId}/changes`}
+                to={`/session/${data.session.slugId}/history`}
               >
-                Review exact change
+                View recorded run history
               </Link>
             </>
           ) : (
             <Empty>
-              No approval is pending. Read-only investigation never needs
-              approval.
+              {evidence.approvalEmptyLabel}
             </Empty>
           )}
         </Panel>
-        <Panel title="CI signal" icon={Workflow} className="xl:col-span-2">
+        <Panel title="Recorded CI signal" icon={Workflow} className="xl:col-span-2">
           {ci ? (
             <div className="grid gap-2 text-sm md:grid-cols-2">
               <p>
@@ -365,10 +372,23 @@ function Overview({ data }: { data: SingleSessionResponse }) {
                 <span className="text-muted-foreground">Failed jobs:</span>{" "}
                 {ci.failed_jobs.map((job) => job.name).join(", ") || "None"}
               </p>
-              <p>
-                <span className="text-muted-foreground">Current status:</span>{" "}
-                {label(ci.applicability)}
+              <p className="min-w-0 break-words">
+                <span className="text-muted-foreground">Recorded applicability:</span>{" "}
+                {evidence.recordedCiLabel}
               </p>
+              <p className="min-w-0 break-words">
+                <span className="text-muted-foreground">Comparison checkout:</span>{" "}
+                <span className="font-mono">{shortSha(ci.current_head_sha)}</span>
+              </p>
+              <p className="min-w-0 break-words">
+                <span className="text-muted-foreground">Live applicability:</span>{" "}
+                {evidence.liveCiLabel}
+              </p>
+              {evidence.ciRevisionMismatch ? (
+                <p className="text-xs leading-5 text-muted-foreground md:col-span-2">
+                  The recorded comparison checkout differs from the investigation revision. Treat the assessment as historical.
+                </p>
+              ) : null}
             </div>
           ) : (
             <Empty>
