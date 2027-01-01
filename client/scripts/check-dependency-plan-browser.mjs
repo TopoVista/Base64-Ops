@@ -318,6 +318,10 @@ try {
    await page.getByRole("heading",{name:"No history loaded"}).waitFor();
    const sampleButton=page.getByRole("button",{name:/Explore sample history|Load sample history/});
    assert.equal(await sampleButton.count(),1);
+   assert.equal(await page.getByRole("navigation",{name:"Workspace links"}).getByRole("link",{name:"Recurrence"}).getAttribute("aria-current"),"page");
+   assert.equal(await page.locator(".cr").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(7, 15, 34)");
+   assert.equal(await page.locator(".cr").evaluate(el=>getComputedStyle(el).color),"rgb(234, 242, 255)");
+   assert.ok((await sampleButton.boundingBox()).height>=44);
    assert.match(await page.locator(".cr-empty").innerText(),/No history has been imported; nothing is connected or monitored/);
    assert.equal(await page.getByRole("button",{name:"Export handoff"}).isEnabled(),false);
    await page.screenshot({path:join(artifacts,"recurrence-empty-"+width+".png"),animations:"disabled",fullPage:true});
@@ -325,6 +329,11 @@ try {
    await page.waitForFunction(()=>document.activeElement?.textContent==="Synthetic history");
    assert.equal(await page.getByRole("button",{name:"Export handoff"}).isEnabled(),true);
    assert.equal(await sampleButton.count(),1);
+   const recurrenceFocus=await page.evaluate(()=>({outline:getComputedStyle(document.activeElement).outlineStyle,color:getComputedStyle(document.activeElement).outlineColor}));
+   assert.deepEqual(recurrenceFocus,{outline:"solid",color:"rgb(156, 200, 255)"});
+   const recurrenceTable=await page.locator(".cr-table").evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth,page:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}));
+   assert.ok(recurrenceTable.page<=recurrenceTable.viewport+1,`Loaded recurrence overflow ${JSON.stringify(recurrenceTable)}`);
+   if(width<=390)assert.ok(recurrenceTable.scroll>recurrenceTable.client,`Expected table-only mobile scroll ${JSON.stringify(recurrenceTable)}`);
    await page.screenshot({path:join(artifacts,"recurrence-sample-"+width+".png"),animations:"disabled",fullPage:true});
    const clearHistory=page.getByRole("button",{name:"Clear",exact:true});
    await clearHistory.focus();await clearHistory.press("Enter");
