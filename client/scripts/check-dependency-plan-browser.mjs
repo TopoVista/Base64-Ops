@@ -140,6 +140,19 @@ try {
    // Real source graph is local-only; actual graph edit, diff and import workflow.
    await page.getByRole("link",{name:"Open source graph",exact:true}).click();
    await page.getByRole("heading",{name:"Make the dependency visible."}).waitFor();
+   const sourceConsent=page.getByRole("checkbox",{name:"Public or authorized redacted workflow only"});
+   const sourceInput=page.locator('input[type="file"]');
+   const sourceHelp=page.locator("#sg-import-help");
+   assert.equal(await sourceInput.isEnabled(),false);
+   assert.equal(await sourceInput.getAttribute("aria-describedby"),"sg-import-help");
+   assert.equal(await sourceConsent.getAttribute("aria-describedby"),"sg-import-help");
+   assert.match(await sourceHelp.innerText(),/Check the consent box to unlock file import.*no upload or CI execution/);
+   await sourceConsent.focus();await sourceConsent.press("Space");
+   assert.equal(await sourceInput.isEnabled(),true);
+   assert.match(await sourceHelp.innerText(),/Choose a 1–64 KB YAML file/);
+   await sourceConsent.press("Space");
+   assert.equal(await sourceInput.isEnabled(),false);
+   assert.match(await sourceHelp.innerText(),/Check the consent box/);
    await page.screenshot({path:join(artifacts,"source-graph-before-"+width+".png"),animations:"disabled"});
    const originalNeeds=page.getByRole("region",{name:"Original declared prerequisites"});
    assert.match(await originalNeeds.innerText(),/None/);
@@ -236,6 +249,24 @@ try {
    assert.equal(await compared.getByLabel("Declared prerequisite change").count(),0);
    assert.match(await compared.innerText(),/Static comparison withheld/);
    assert.match(await compared.innerText(),/no runtime or dependent-job impact inferred/);
+   // Empty recurrence has one sample action; keyboard focus follows removed controls.
+   await page.getByRole("link",{name:"Recurrence",exact:true}).click();
+   await page.getByRole("heading",{name:"No history loaded"}).waitFor();
+   const sampleButton=page.getByRole("button",{name:/Explore sample history|Load sample history/});
+   assert.equal(await sampleButton.count(),1);
+   assert.match(await page.locator(".cr-empty").innerText(),/No history has been imported; nothing is connected or monitored/);
+   assert.equal(await page.getByRole("button",{name:"Export handoff"}).isEnabled(),false);
+   await sampleButton.focus();await sampleButton.press("Enter");
+   await page.waitForFunction(()=>document.activeElement?.textContent==="Synthetic history");
+   assert.equal(await page.getByRole("button",{name:"Export handoff"}).isEnabled(),true);
+   assert.equal(await sampleButton.count(),1);
+   const clearHistory=page.getByRole("button",{name:"Clear",exact:true});
+   await clearHistory.focus();await clearHistory.press("Enter");
+   await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==="Explore sample history");
+   assert.equal(await sampleButton.count(),1);
+   assert.equal(await page.getByRole("button",{name:"Export handoff"}).isEnabled(),false);
+   const recurrenceGeometry=await page.evaluate(()=>({page:document.documentElement.clientWidth,content:document.documentElement.scrollWidth}));
+   assert.ok(recurrenceGeometry.content<=recurrenceGeometry.page+1,`Recurrence horizontal overflow ${JSON.stringify(recurrenceGeometry)}`);
    assert.deepEqual(unexpected,[],`${width}: unexpected non-local browser requests blocked`);
    assert.ok(blockedLegacyStyles.length<=1,`${width}: repeated legacy stylesheet request`);
    console.log(`${width}px: legacy Inter stylesheet attempts blocked: ${blockedLegacyStyles.length}; bundled Geist loaded`);
