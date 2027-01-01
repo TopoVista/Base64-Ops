@@ -39,3 +39,8 @@
 .desk-pilot .desk-pilot-item{overflow-wrap:anywhere}
 .desk-pilot .desk-pilot-item>p{margin-top:1rem}
 @media(max-width:850px){.desk-pilot .desk-pilot-results{grid-template-columns:minmax(0,1fr)}}
+
+/* Local v2 import stays deliberately compact with an internally scrollable editor. */
+.desk-pilot .desk-textarea{field-sizing:fixed;height:11rem;min-height:10rem;max-height:14rem;overflow:auto;resize:vertical}
+.desk-pilot .desk-pilot-controls{margin-top:.9rem;gap:.45rem}
+@media(max-width:480px){.desk-pilot .desk-pilot-controls button{flex:1 1 auto}.desk-pilot .desk-pilot-controls button:last-child{flex:0 0 auto}}

@@ -23,9 +23,8 @@ export function ReleaseEvidencePilot({close}:{close:()=>void}){
  <header className="desk-header"><div><h1>Release reconciliation · v2 pilot</h1><p>Review declared current-target and revision-specific CI evidence together. Local evaluation only.</p></div><Button variant="outline" onClick={close}>Return to v1 (clears v2)</Button></header>
  <div className="desk-body">
  <section className="desk-import" aria-labelledby="pilot-import-heading"><h2 id="pilot-import-heading">Import declared evidence v2</h2><p className="desk-muted">Paste a normalized schema v2 packet (64 KiB maximum), or inspect the invented example. Completeness, timestamps and ordering are your declarations, not authenticated provider facts. Exclude secrets, raw logs and personal data.</p>
- <div className="desk-import-controls"><Button variant="outline" onClick={()=>evaluate(SAMPLE,true)}>Open synthetic v2 sample</Button></div>
+ <div className="desk-import-controls desk-pilot-controls"><Button variant="outline" onClick={()=>evaluate(SAMPLE,true)}>Open synthetic v2 sample</Button><Button disabled={!text.trim()} onClick={()=>evaluate(text)}>Evaluate declared packet</Button><Button variant="ghost" onClick={()=>invalidate("")}>Clear</Button></div>
  <label htmlFor="v2-json" className="desk-label">Declared packet JSON</label><Textarea id="v2-json" className="desk-textarea" rows={5} value={text} onChange={e=>invalidate(e.target.value)} placeholder='{"schemaVersion":2,...}'/>
- <div className="desk-actions"><Button disabled={!text.trim()} onClick={()=>evaluate(text)}>Evaluate declared packet</Button><Button variant="ghost" onClick={()=>invalidate("")}>Clear</Button></div>
  {error&&<p className="desk-error" role="alert">{error} No review available.</p>}
  </section>
  <p className="desk-disclosure" role="status">{result?"Review evaluated at declared packet time.": "No v2 review available."} No provider authentication, runtime health, artifact parity or deployment approval inferred. No provider or CI actions.</p>

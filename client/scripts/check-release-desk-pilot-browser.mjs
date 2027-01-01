@@ -27,8 +27,21 @@ try{
    assert.match(await result.getByRole("article",{name:"Component worker"}).innerText(),/Unknown/);
    assert.match(await page.getByRole("status").innerText(),/No provider authentication, runtime health/);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
-   await page.screenshot({path:join(artifacts,"release-v2-"+width+".png"),fullPage:true});
-   const field=page.getByLabel("Declared packet JSON"),raw=await field.inputValue();await field.fill(raw+" ");assert.equal(await result.count(),0);
+   const field=page.getByLabel("Declared packet JSON"),raw=await field.inputValue();
+   const fieldMetrics=await field.evaluate(el=>({height:el.getBoundingClientRect().height,scrollHeight:el.scrollHeight,clientHeight:el.clientHeight,fieldSizing:getComputedStyle(el).fieldSizing}));
+   assert.ok(fieldMetrics.height>=160&&fieldMetrics.height<=224,JSON.stringify(fieldMetrics));
+   assert.ok(fieldMetrics.scrollHeight>fieldMetrics.clientHeight,JSON.stringify(fieldMetrics));
+   assert.equal(fieldMetrics.fieldSizing,"fixed");
+   const evaluateButton=page.getByRole("button",{name:"Evaluate declared packet"});
+   assert.ok((await evaluateButton.boundingBox()).y<(await field.boundingBox()).y);
+   await page.screenshot({path:join(artifacts,"release-v2-"+width+".png")});
+   await result.locator("header").scrollIntoViewIfNeeded();
+   await page.screenshot({path:join(artifacts,"release-v2-results-"+width+".png")});
+   for(const id of ["web","api","worker"]){
+    const card=result.getByRole("article",{name:"Component "+id});
+    await card.screenshot({path:join(artifacts,"release-v2-"+id+"-"+width+".png")});
+   }
+   await field.fill(raw+" ");assert.equal(await result.count(),0);
    await page.getByRole("button",{name:"Evaluate declared packet"}).click();await result.waitFor();assert.match(await result.innerText(),/DECLARED IMPORT/);
    await field.fill("{}");await page.getByRole("button",{name:"Evaluate declared packet"}).click();await page.getByRole("alert").waitFor();assert.equal(await result.count(),0);
    await page.getByRole("button",{name:"Return to v1 (clears v2)"}).click();await page.getByRole("heading",{name:"Release reconciliation",exact:true}).waitFor();
