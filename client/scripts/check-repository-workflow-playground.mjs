@@ -84,6 +84,9 @@ assert.equal(decision.after.find(x=>x.id==="frontend").state,"blocked_by_prerequ
 for(const change of [{executed:true},{commit_sha:"f".repeat(40)},{assumed_outcomes:[["backend","success"]]},{proposed_dependency:["frontend","backend"]},{mode:"runtime"},{before:real.simulation.before.map(x=>({...x,needs:["frontend"]}))}]){
  assert.throws(()=>verifyScenario({...realEnvelope,simulation:{...real.simulation,...change}},realScope,realLoaded,realInput),/did not match/);
 }
+for(const change of [{affected_jobs:[]},{affected_jobs:["backend","frontend"]},{before:real.simulation.before.map((x,i)=>i===0?{...x,declared_stage:0}:x)},{before:real.simulation.before.map((x,i)=>i===0?{...x,blocked_by:["frontend"]}:x)},{after:real.simulation.after.map(x=>x.id==="frontend"?{...x,awaiting:["backend"]}:x)}]){
+ assert.throws(()=>verifyScenario({...realEnvelope,simulation:{...real.simulation,...change}},realScope,realLoaded,realInput),/did not match/);
+}
 for(const change of [{accountId:"other"},{sessionOwnerId:"other"},{slugId:"other"},{sha256:"a".repeat(64)}]){
  assert.throws(()=>verifyScenario({...realEnvelope,...change},realScope,realLoaded,realInput));
 }
@@ -93,6 +96,23 @@ const nodeLoaded=await loadSnapshot(fixtureNode,verifyInventory({...fixtureNode,
 const nodeEnvelope={...fixtureNode,accountId:nodeScope.accountId,sessionOwnerId:nodeScope.sessionOwnerId,slugId:"d"};
 const nodeResult=await verifyNodeReview(nodeEnvelope,nodeScope,nodeLoaded,"build","d","https://github.com/example/repo-d");
 assert.equal(nodeResult.status,"proposed_not_executed");
+assert.deepEqual(nodeResult.evidence_ids,["fixture-evidence"]);
+assert.deepEqual(nodeResult.edit,{path:".github/workflows/base64-candidate-verify.yml",operation:"create",expected_original_hash:null,evidence_ids:["fixture-evidence"]});
+const originalProposal=fixtureNode.proposal.proposal,originalEdit=originalProposal.edits[0];
+for(const patch of [
+ {evidence_ids:undefined},{evidence_ids:[]},{evidence_ids:["fixture-evidence","fixture-evidence"]},{evidence_ids:["wrong"]},{evidence_ids:["bad\nvalue"]},
+ {edits:[{...originalEdit,evidence_ids:undefined}]},{edits:[{...originalEdit,evidence_ids:[]}]},{edits:[{...originalEdit,evidence_ids:["wrong"]}]},
+ {edits:[{...originalEdit,evidence_ids:["fixture-evidence","fixture-evidence"]}]},{edits:[{...originalEdit,expected_original_hash:undefined}]},
+ {edits:[{...originalEdit,expected_original_hash:"a".repeat(64)}]},
+]){
+ await assert.rejects(verifyNodeReview({...nodeEnvelope,proposal:{...fixtureNode.proposal,proposal:{...originalProposal,...patch}}},nodeScope,nodeLoaded,"build","d","https://github.com/example/repo-d"));
+}
+for(const badPath of ["../package.json","/package.json","a//package.json","a/./package.json","a/../package.json",".git/package.json","a\\package.json","a".repeat(513)+"/package.json"]){
+ const receipts=fixtureNode.proposal.source_receipts.map((r,i)=>i===1?{...r,path:badPath}:i===2?{...r,path:badPath.replace(/package\.json$/,"package-lock.json")}:r);
+ await assert.rejects(verifyNodeReview({...nodeEnvelope,proposal:{...fixtureNode.proposal,source_receipts:receipts}},nodeScope,nodeLoaded,"build","d","https://github.com/example/repo-d"));
+}
+await assert.rejects(verifyNodeReview({...nodeEnvelope,proposal:{...fixtureNode.proposal,unified_diff:fixtureNode.proposal.unified_diff.replace(/@@ -0,0 \+1,\d+ @@/,"@@ -0,0 +1,999 @@")}},nodeScope,nodeLoaded,"build","d","https://github.com/example/repo-d"));
+
 for(const change of [{owner_id:"wrong"},{session_id:"wrong"},{source_job:"lint"},{status:"verified"},{coverage:"all_ci"},{unified_diff:fixtureNode.proposal.unified_diff.replace("npm ci","npm install")},{proposed_content_sha256:"d".repeat(64)}]){
  await assert.rejects(verifyNodeReview({...nodeEnvelope,proposal:{...fixtureNode.proposal,...change}},nodeScope,nodeLoaded,"build","d","https://github.com/example/repo-d"));
 }

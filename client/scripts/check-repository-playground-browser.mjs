@@ -95,6 +95,7 @@ try{
    const [nodeDownload]=await Promise.all([page.waitForEvent("download"),nodeReview.getByRole("button",{name:"Download Node review receipt"}).click()]);
    const nodeReceipt=JSON.parse(await readFile(await nodeDownload.path(),"utf8"));
    assert.equal(nodeReceipt.status,"proposed_not_executed");assert.equal(nodeReceipt.coverage,"targeted_node_build_only");
+   assert.deepEqual(nodeReceipt.evidence_ids,["fixture-evidence"]);assert.equal(nodeReceipt.edit.expected_original_hash,null);assert.deepEqual(nodeReceipt.edit.evidence_ids,nodeReceipt.evidence_ids);
    await overflow();await page.screenshot({path:join(artifacts,`node-review-${width}.png`),fullPage:true});
    await button("Switch account").click();
    assert.equal(await page.getByRole("region",{name:"Node verification review proposal"}).count(),0);
