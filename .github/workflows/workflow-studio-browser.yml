@@ -50,30 +50,45 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/base64-playwright" --no-save --ignore-scripts playwright@1.66.1
           "$RUNNER_TEMP/base64-playwright/node_modules/.bin/playwright" install --with-deps chromium
-      - name: Verify local UI only
+      - name: Verify retired studio synthetic UI only
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/base64-playwright/node_modules/playwright/index.mjs
           BROWSER_QA_ARTIFACTS: ${{ runner.temp }}/base64-browser-qa
         run: |
-          npx vite build --config qa/vite.retired-studio.config.ts --outDir "$RUNNER_TEMP/base64-retired-studio"
-          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort --outDir "$RUNNER_TEMP/base64-retired-studio" > "$RUNNER_TEMP/base64-preview.log" 2>&1 &
+          mkdir -p "$BROWSER_QA_ARTIFACTS"
+          out_dir="$RUNNER_TEMP/base64-retired-studio"
+          preview_log="$BROWSER_QA_ARTIFACTS/retired-studio-preview.log"
+          ./node_modules/.bin/vite build --config qa/vite.retired-studio.config.ts --outDir "$out_dir"
+          ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort --outDir "$out_dir" > "$preview_log" 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; cat "$preview_log"' EXIT
+          ready=false
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --max-time 2 http://127.0.0.1:4173/ >/dev/null; then break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then echo "Retired studio preview exited before readiness"; exit 1; fi
+            if curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4173/ >/dev/null; then ready=true; break; fi
             sleep 1
           done
-          curl --fail --silent --max-time 2 http://127.0.0.1:4173/ >/dev/null
+          if [ "$ready" != true ]; then echo "Retired studio preview did not become ready"; curl --noproxy '*' --fail --show-error --max-time 2 http://127.0.0.1:4173/ || true; exit 1; fi
           node scripts/check-dependency-plan-browser.mjs
-          kill "$server_pid" 2>/dev/null || true
-          npx vite build --config qa/vite.private-entry.config.ts --outDir "$RUNNER_TEMP/base64-private-entry"
-          npm run preview -- --host 127.0.0.1 --port 4175 --strictPort --outDir "$RUNNER_TEMP/base64-private-entry" > "$RUNNER_TEMP/base64-private-entry.log" 2>&1 &
+      - name: Verify private entry and account cache isolation
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/base64-playwright/node_modules/playwright/index.mjs
+          BROWSER_QA_ARTIFACTS: ${{ runner.temp }}/base64-browser-qa
+        run: |
+          mkdir -p "$BROWSER_QA_ARTIFACTS"
+          out_dir="$RUNNER_TEMP/base64-private-entry"
+          preview_log="$BROWSER_QA_ARTIFACTS/private-entry-preview.log"
+          ./node_modules/.bin/vite build --config qa/vite.private-entry.config.ts --outDir "$out_dir"
+          ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4175 --strictPort --outDir "$out_dir" > "$preview_log" 2>&1 &
           server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; cat "$preview_log"' EXIT
+          ready=false
           for attempt in $(seq 1 30); do
-            if curl --fail --silent --max-time 2 http://127.0.0.1:4175/ >/dev/null; then break; fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then echo "Private entry preview exited before readiness"; exit 1; fi
+            if curl --noproxy '*' --fail --silent --max-time 2 http://127.0.0.1:4175/ >/dev/null; then ready=true; break; fi
             sleep 1
           done
-          curl --fail --silent --max-time 2 http://127.0.0.1:4175/ >/dev/null
+          if [ "$ready" != true ]; then echo "Private entry preview did not become ready"; curl --noproxy '*' --fail --show-error --max-time 2 http://127.0.0.1:4175/ || true; exit 1; fi
           node scripts/check-private-entry-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
