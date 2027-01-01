@@ -1,3 +1,5 @@
+import {loadInfrastructure} from "@/lib/api";
+import {InfrastructureView} from "./infrastructure-view";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownToLine, GitBranch, GitCompare, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import type { SessionRecord } from "@/types/session.type";
@@ -24,6 +26,7 @@ function Canvas({ graph, selected, onSelect }: {graph:Graph;selected:string;onSe
  </div>;
 }
 export type RepositoryWorkflowTransport={
+ infrastructure?:typeof loadInfrastructure;
  inventory:(scope:WorkflowScope,getToken:()=>Promise<string|null>)=>Promise<unknown>;
  snapshot:(scope:WorkflowScope,getToken:()=>Promise<string|null>,inventory:Inventory,entry:WorkflowEntry)=>Promise<unknown>;
 };
@@ -31,6 +34,8 @@ const productionTransport:RepositoryWorkflowTransport={inventory:getSessionWorkf
 export function RepositoryWorkflowPlayground({session,accountId,getToken,transport=productionTransport,scenarioTransport}:{session:SessionRecord;accountId:string;getToken:()=>Promise<string|null>;transport?:RepositoryWorkflowTransport;scenarioTransport?:ScenarioTransport}) {
  // Parent keys this component by user/session/repository/branch. No source
  // goes into navigation state, query cache, storage or the public simulator.
+ const [infra,setInfra]=useState(false);
+ const [pin,setPin]=useState<Pick<Inventory,"repository"|"branch"|"headSha">|null>(null);
  const generation=useRef(0);
  const scope:WorkflowScope={accountId,sessionOwnerId:session.userId,slugId:session.slugId,branches:[session.defaultBranch,session.branchName].filter((b):b is string=>!!b)};
  const [inventory,setInventory]=useState<Inventory|null>(null);
@@ -43,9 +48,17 @@ export function RepositoryWorkflowPlayground({session,accountId,getToken,transpo
  const [error,setError]=useState("");
  useLayoutEffect(()=>()=>{generation.current++;},[]);
  const clear=()=>{setLoaded(null);setSelected("");setFrom("");setProposal(null);setAck(false);setError("");};
- const start=async()=>{const ticket=++generation.current;clear();setInventory(null);setBusy(true);
-  try{const repo=repositorySlug(session.repoUrl);const result=await transport.inventory(scope,getToken);assertWorkflowScope(result,scope);const data=verifyInventory(result,repo);if(ticket===generation.current)setInventory(data);}
-  catch{if(ticket===generation.current)setError(message);}finally{if(ticket===generation.current)setBusy(false);}
+ const start=async(infrastructure=false)=>{setInfra(infrastructure);setPin(null);const ticket=++generation.current;clear();setInventory(null);setBusy(true);
+  try{const repo=repositorySlug(session.repoUrl);if(infrastructure){
+   const raw=await (transport.infrastructure??loadInfrastructure)(scope,getToken,{sessionId:session._id,repository:repo},new AbortController().signal);
+   assertWorkflowScope(raw,scope);
+   const pin=raw as {sessionId:string;repository:string;branch:string;headSha:string;runtime:string};
+   if(Object.keys(pin).length!==8||pin.sessionId!==session._id||pin.repository!==repo||pin.runtime!=="unknown"||typeof pin.headSha!=="string"||!/^[a-f0-9]{40}$/.test(pin.headSha))throw Error();
+   if(ticket===generation.current)setPin({repository:repo,branch:pin.branch,headSha:pin.headSha});
+   return;
+  }
+  const result=await transport.inventory(scope,getToken);assertWorkflowScope(result,scope);const data=verifyInventory(result,repo);if(ticket===generation.current)setInventory(data);}
+  catch{if(ticket===generation.current)setError(infrastructure?"Infrastructure unavailable. Check the session and exact revision index.":message);}finally{if(ticket===generation.current)setBusy(false);}
  };
  const choose=async(entry:WorkflowEntry)=>{if(!inventory)return;const ticket=++generation.current;clear();setBusy(true);
   try{const response=await transport.snapshot(scope,getToken,inventory,entry);assertWorkflowScope(response,scope);const result=await loadSnapshot(response,inventory,entry);if(ticket!==generation.current)return;setLoaded(result);setSelected(result.graph.jobs[0]?.id??"");setFrom(result.graph.jobs[1]?.id??"");}
@@ -59,12 +72,15 @@ export function RepositoryWorkflowPlayground({session,accountId,getToken,transpo
  const recovery=(step:number)=>{setProposal(null);setAck(false);setError("");try{if(loaded)setProposal(previewRetry(loaded,{job:selected,step},1));}catch(e){setError(e instanceof Error?e.message:"Recovery preview rejected.");}};
  return <section aria-label="Repository workflow playground" className="mx-4 my-5 min-w-0 rounded-lg border border-border bg-card p-4 sm:mx-6 sm:p-5">
   <header className="flex flex-wrap justify-between gap-3">
-   <div className="min-w-0"><p className="flex items-center gap-2 text-sm font-semibold"><Workflow size={17}/> Repository workflow playground</p><p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Inspect the actual committed GitHub Actions topology for this session. Evaluate hypothetical outcomes against the indexed revision and preview bounded changes without executing CI or writing to the repository.</p></div>
+   <div className="min-w-0"><p className="flex items-center gap-2 text-sm font-semibold"><Workflow size={17}/> Repository workflow playground</p><p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">Inspect committed GitHub Actions workflows or Docker Compose declarations from this session. Review changes without executing CI or writing to the repository.</p></div>
    <button type="button" onClick={()=>void start()} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2" aria-busy={busy}><RefreshCw size={16}/> {inventory?"Reload workflows":"Load repository workflows"}</button>
+   <button type="button" aria-pressed={infra} onClick={()=>void start(true)}
+    className="min-h-11 rounded-md border border-border px-3 text-sm font-medium hover:bg-muted aria-pressed:bg-muted">Infrastructure</button>
   </header>
+  {pin&&infra&&<InfrastructureView scope={scope} sessionId={session._id} inventory={pin} getToken={getToken} read={transport.infrastructure}/>}
   {error&&<p role="alert" className="mt-3 break-words text-sm text-amber-400">{error}</p>}
   {busy&&<p role="status" className="mt-3 text-sm text-muted-foreground">Reading the selected committed revision…</p>}
-  {inventory&&<div className="mt-4 space-y-3">
+  {inventory&&!infra&&<div className="mt-4 space-y-3">
    <div className="min-w-0 rounded-md border border-border p-3 text-xs"><div className="flex flex-wrap items-center gap-2"><GitBranch size={15}/><strong className="break-all">{inventory.repository}</strong><span className="break-all text-muted-foreground">{inventory.branch}</span></div><p className="mt-2 break-all font-mono text-muted-foreground">{inventory.headSha}</p><p className="mt-1 text-muted-foreground">Named local checkout revision, not verified current remote HEAD.{inventory.truncated?" Inventory limited to 40 supported workflows.":""}</p></div>
    {inventory.workflows.length===0?<p className="text-sm text-muted-foreground">No supported committed GitHub Actions YAML files. No template is substituted.</p>:<div aria-label="Committed workflows" className="flex flex-wrap gap-2">{inventory.workflows.map(entry=><button type="button" key={entry.path} aria-pressed={loaded?.snapshot.path===entry.path} onClick={()=>void choose(entry)} title={entry.path} className="min-h-11 max-w-full break-all rounded-md border border-border px-3 text-left text-xs hover:bg-muted focus-visible:outline-2 aria-pressed:border-primary">{entry.path.split("/").at(-1)}</button>)}</div>}
   </div>}

@@ -34,7 +34,7 @@ export async function requestWorkflowSnapshot(base:string|undefined,scope:Workfl
 
 // These POSTs carry proposed assumptions only. They are read-only scoped review
 // endpoints; no provider action, execution, approval or persistent write.
-export async function requestWorkflowReview(base:string|undefined,scope:WorkflowScope,getToken:()=>Promise<string|null>,suffix:"workflow-simulation"|"workflow-node-proposal",body:unknown,signal?:AbortSignal,request:typeof fetch=fetch){
+export async function requestWorkflowReview(base:string|undefined,scope:WorkflowScope,getToken:()=>Promise<string|null>,suffix:"workflow-simulation"|"workflow-node-proposal"|"infrastructure",body:unknown,signal?:AbortSignal,request:typeof fetch=fetch){
  if(!base)throw Error("Repository review unavailable.");
  const token=await getToken();assertWorkflowToken(token,scope);
  if(signal?.aborted)throw Error("Repository review superseded.");

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -56,9 +57,9 @@ def _checkout_receipt(path: Path) -> tuple:
     return (resolved, info.st_dev, info.st_ino)
 
 
-async def _indexed_snapshot(
-    user_id: str, slug_id: str, sha: str, branch: str, path: str, blob: str,
-) -> Admission:
+@asynccontextmanager
+async def indexed_checkout(user_id: str, slug_id: str, sha: str):
+    """Share exact-index admission and final workspace/session checks across declaration readers."""
     db = get_db()
     session_query = {"userId": user_id, "slugId": slug_id}
     session_projection = dict.fromkeys(_SESSION_FIELDS, 1)
@@ -92,23 +93,7 @@ async def _indexed_snapshot(
     index_receipt = _fields(index, _INDEX_FIELDS)
     repo_path, _name = await WorkspaceService().read_existing_workspace(user_id, slug_id, canonical)
     checkout_receipt = await asyncio.to_thread(_checkout_receipt, repo_path)
-    snapshot = await read_workflow_snapshot(user_id, slug_id, sha, branch, path, blob)
-    source_receipt = {key: snapshot.get(key) for key in _SOURCE_FIELDS}
-    if (
-        snapshot.get("repository") != f"{owner}/{repo}"
-        or snapshot.get("sessionOwnerId") != user_id
-        or snapshot.get("slugId") != slug_id
-        or snapshot.get("headSha") != sha
-        or snapshot.get("branch") != branch
-        or snapshot.get("path") != path
-        or snapshot.get("blobSha") != blob
-        or not isinstance(snapshot.get("content"), str)
-    ):
-        raise HTTPException(409, "Workflow snapshot identity changed; reload the repository workflows.")
-    pin = PinnedWorkflow(
-        repository=snapshot["repository"], commit_sha=sha, workflow_path=path,
-        git_blob_oid=blob, source=snapshot["content"].encode("utf-8"),
-    )
+    yield session, session_receipt, index_receipt, checkout_receipt, repo_path, f"{owner}/{repo}"
     # Verify identity again around source retrieval, not only on model completion.
     current_session = await db.sessions.find_one(session_query, session_projection)
     current_index = await db.rag_snapshots.find_one(index_query, index_projection)
@@ -116,9 +101,47 @@ async def _indexed_snapshot(
         raise HTTPException(409, "Session repository identity changed; reload the repository workflows.")
     if not current_index or _fields(current_index, _INDEX_FIELDS) != index_receipt:
         raise HTTPException(409, "Exact-revision index changed; reindex or reload the repository workflows.")
-    current_path, _name = await WorkspaceService().read_existing_workspace(user_id, slug_id, canonical)
-    if await asyncio.to_thread(_checkout_receipt, current_path) != checkout_receipt:
-        raise HTTPException(409, "Local checkout identity changed; reload the repository workflows.")
+
+    async def verify_checkout_and_index() -> None:
+        current_path, _ = await WorkspaceService().read_existing_workspace(user_id, slug_id, canonical)
+        if await asyncio.to_thread(_checkout_receipt, current_path) != checkout_receipt:
+            raise HTTPException(409, "Local checkout identity changed; reload the repository workflows.")
+        latest_index = await db.rag_snapshots.find_one(index_query, index_projection)
+        if not latest_index or _fields(latest_index, _INDEX_FIELDS) != index_receipt:
+            raise HTTPException(409, "Index changed during workspace resolution")
+
+    # Slugs can be reassigned during workspace resolution.
+    await verify_checkout_and_index()
+    latest = await db.sessions.find_one(session_query, session_projection)
+    if not latest or _fields(latest, _SESSION_FIELDS) != session_receipt:
+        raise HTTPException(409, "Session changed during workspace resolution")
+    # The last session lookup can itself overlap an origin or index change.
+    # Re-sample both against the initial binding. No writer lock is implied.
+    await verify_checkout_and_index()
+
+
+async def _indexed_snapshot(
+    user_id: str, slug_id: str, sha: str, branch: str, path: str, blob: str,
+) -> Admission:
+    async with indexed_checkout(user_id, slug_id, sha) as admitted:
+        session, session_receipt, index_receipt, checkout_receipt, repo_path, repository = admitted
+        snapshot = await read_workflow_snapshot(user_id, slug_id, sha, branch, path, blob)
+        source_receipt = {key: snapshot.get(key) for key in _SOURCE_FIELDS}
+        if (
+            snapshot.get("repository") != repository
+            or snapshot.get("sessionOwnerId") != user_id
+            or snapshot.get("slugId") != slug_id
+            or snapshot.get("headSha") != sha
+            or snapshot.get("branch") != branch
+            or snapshot.get("path") != path
+            or snapshot.get("blobSha") != blob
+            or not isinstance(snapshot.get("content"), str)
+        ):
+            raise HTTPException(409, "Workflow snapshot identity changed; reload the repository workflows.")
+        pin = PinnedWorkflow(
+            repository=snapshot["repository"], commit_sha=sha, workflow_path=path,
+            git_blob_oid=blob, source=snapshot["content"].encode("utf-8"),
+        )
     return Admission(session, session_receipt, index_receipt, checkout_receipt, repo_path, source_receipt, pin)
 
 

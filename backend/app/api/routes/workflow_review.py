@@ -1,10 +1,11 @@
 """Owner-authenticated, no-write workflow scenario and preview endpoints."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_current_user
+from app.services.compose_projection import infrastructure
 from app.services.pinned_workflow_simulation import Outcome, Scenario
 from app.services.session_workflow_review import preview_indexed_node_workflow, simulate_indexed_workflow
 
@@ -65,5 +66,29 @@ async def workflow_node_proposal(
     result = await preview_indexed_node_workflow(
         user_id=user["_id"], slug_id=slug_id, sha=payload.sha, branch=payload.branch,
         path=payload.path, blob=payload.blob, job=payload.job,
+    )
+    return JSONResponse({**result, "accountId": user.get("clerkId")}, headers={"Cache-Control": "no-store"})
+
+
+class InfrastructureRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    sessionId: str = Field(min_length=1, max_length=128)
+    repository: str = Field(min_length=3, max_length=200)
+    sha: str | None = Field(default=None, pattern=_SHA, min_length=40, max_length=40)
+    branch: str | None = Field(default=None, min_length=1, max_length=250, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+
+@router.post("/{slug_id}/code/infrastructure")
+async def infrastructure_view(
+    slug_id: str, request: Request, user: dict = Depends(get_current_user),
+) -> JSONResponse:
+    # FastAPI's default validation detail can echo an unexpected input, including source text.
+    try:
+        payload = InfrastructureRequest.model_validate_json(await request.body())
+    except ValueError:
+        return JSONResponse({"detail": "Invalid infrastructure request"}, status_code=422,
+                            headers={"Cache-Control": "no-store"})
+    result = await infrastructure(
+        user["_id"], slug_id, payload.sessionId, payload.repository, payload.sha, payload.branch,
     )
     return JSONResponse({**result, "accountId": user.get("clerkId")}, headers={"Cache-Control": "no-store"})
