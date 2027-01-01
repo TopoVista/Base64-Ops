@@ -394,6 +394,22 @@ export const getSessionCodeFiles = async (
   return response.data;
 };
 
+export const getSessionWorkflowInventory = async (slugId:string): Promise<unknown> => {
+  const response = await API.get(`/session/${encodeURIComponent(slugId)}/code/workflow-snapshots`);
+  return response.data;
+};
+
+export const getSessionWorkflowSnapshot = async (
+  slugId:string,
+  inventory:{headSha:string;branch:string},
+  entry:{path:string;blobSha:string},
+): Promise<unknown> => {
+  const response = await API.get(`/session/${encodeURIComponent(slugId)}/code/workflow-snapshot`, {
+    params:{sha:inventory.headSha,branch:inventory.branch,path:entry.path,blob:entry.blobSha},
+  });
+  return response.data;
+};
+
 export const getSessionRecentCommits = async (
   slugId: string,
 ): Promise<{

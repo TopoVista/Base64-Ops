@@ -57,6 +57,7 @@ import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GraphSourceText } from "@/components/graph-source-text";
 import { GraphSnapshotEvidence } from "./graph-snapshot-evidence";
+import { RepositoryWorkflowPlayground } from "./repository-workflow-playground-view";
 import { describeOverviewEvidence } from "./overview-evidence";
 
 const sections = [
@@ -520,6 +521,7 @@ function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
 }
 
 function Pipelines({ data }: { data: SingleSessionResponse }) {
+  const {userId: playgroundOwner}=useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -579,6 +581,7 @@ function Pipelines({ data }: { data: SingleSessionResponse }) {
           </button>
         </div>
       </div>
+      {playgroundOwner&&<RepositoryWorkflowPlayground key={JSON.stringify([playgroundOwner,data.session.userId,data.session.slugId,data.session.repoUrl,data.session.branchName])} session={data.session}/>}
       <PipelinesLegacy data={data} />
     </>
   );
