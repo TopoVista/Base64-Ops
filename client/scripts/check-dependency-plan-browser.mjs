@@ -256,10 +256,12 @@ try {
    assert.equal(await sampleButton.count(),1);
    assert.match(await page.locator(".cr-empty").innerText(),/No history has been imported; nothing is connected or monitored/);
    assert.equal(await page.getByRole("button",{name:"Export handoff"}).isEnabled(),false);
+   await page.screenshot({path:join(artifacts,"recurrence-empty-"+width+".png"),animations:"disabled",fullPage:true});
    await sampleButton.focus();await sampleButton.press("Enter");
    await page.waitForFunction(()=>document.activeElement?.textContent==="Synthetic history");
    assert.equal(await page.getByRole("button",{name:"Export handoff"}).isEnabled(),true);
    assert.equal(await sampleButton.count(),1);
+   await page.screenshot({path:join(artifacts,"recurrence-sample-"+width+".png"),animations:"disabled",fullPage:true});
    const clearHistory=page.getByRole("button",{name:"Clear",exact:true});
    await clearHistory.focus();await clearHistory.press("Enter");
    await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==="Explore sample history");
