@@ -1,16 +1,21 @@
 """Server only. Authenticated principal supplied by the caller, never a request field."""
 import asyncio
 import hashlib
+import logging
 import re
 from pathlib import Path
 
 import yaml
 from fastapi import HTTPException
+from pymongo.errors import PyMongoError
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
+from app.db.mongo import MongoUnavailableError
 from app.services import workflow_snapshot_service as snapshot
 from app.services.redaction_service import RedactionService
 from app.services.session_workflow_review import indexed_checkout
+
+logger = logging.getLogger(__name__)
 
 NAMES = frozenset({"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"})
 FIELDS = frozenset("""image build ports volumes environment env_file depends_on command restart
@@ -18,9 +23,13 @@ container_name networks healthcheck expose read_only tmpfs mem_limit pids_limit 
 working_dir entrypoint stdin_open tty platform""".split())
 
 
+class _Refusal(ValueError):
+    """Expected declaration or identity mismatch."""
+
+
 def _require(ok):
     if not ok:
-        raise ValueError()
+        raise _Refusal()
 
 
 def _pairs(node):
@@ -155,6 +164,14 @@ async def infrastructure(
             receipt["files"] = files
         await asyncio.to_thread(_verify, path, sha, branch)
         return receipt
-    except Exception:
+    except _Refusal:
         pass
+    except HTTPException as exc:
+        if exc.status_code >= 500:
+            logger.warning("Compose projection failed (snapshot)")
+    except (MongoUnavailableError, PyMongoError):
+        logger.warning("Compose projection failed (database)")
+    except Exception:
+        # Never pass exception details, identifiers or source text to diagnostics.
+        logger.warning("Compose projection failed (unexpected)")
     raise HTTPException(409, "Infrastructure declaration unavailable", headers={"Cache-Control": "no-store"}) from None

@@ -186,3 +186,32 @@ def test_final_session_reread_race_first_request_refuses(setup, monkeypatch, cha
     assert count == 4
     refusal()
     assert first_refused, "First request returned a stale declaration"
+
+
+@pytest.mark.parametrize("stage,field,value", [
+    ("workspace", "repoUrl", "https://github.com/example/reassigned"),
+    ("index", "repoUrl", "https://github.com/example/reassigned"),
+    ("index", "repositoryId", "replacement-repository"),
+    ("index", "userId", "foreign-owner"),
+    ("index", "_id", "replacement-session"),
+])
+def test_session_rebound_during_post_projection_recheck(setup, monkeypatch, stage, field, value):
+    db, _, _ = enroll(setup, pair())
+    if stage == "workspace":
+        target, method = kube.admission.WorkspaceService, "read_existing_workspace"
+    else:
+        target, method = db.rag_snapshots, "find_one"
+    original = getattr(target, method)
+    reads = 0
+
+    async def rebind(*args, **kwargs):
+        nonlocal reads
+        reads += 1
+        if reads == 4:  # Second lookup in the post-projection admission.
+            db.sessions.rows[0][field] = value
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(target, method, rebind)
+    refusal()
+    assert reads == 4
+    refusal()

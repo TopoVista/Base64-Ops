@@ -134,6 +134,12 @@ async def project_indexed_kubernetes(*, user_id: str, slug_id: str) -> dict:
         require(current == initial)
         # Git committed tree is immutable; recheck head after asynchronous projection.
         await asyncio.to_thread(_verify, current.path, current.sha, current.branch)
+        # Checkout and index checks can yield after the session reread. Check the
+        # original binding once more, with no further await before returning.
+        latest = await admission.get_db().sessions.find_one(
+            {"userId": user_id, "slugId": slug_id}, dict.fromkeys(admission._SESSION_FIELDS, 1)
+        )
+        require(latest and admission._fields(latest, admission._SESSION_FIELDS) == initial.session)
         return dict(status="declared", runtime="unknown", scope="selected-committed-roots",
                     selectionRoots=list(ROOTS), repository=initial.repo,
                     commit=initial.sha, branch=initial.branch, **result)
