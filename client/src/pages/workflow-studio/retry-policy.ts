@@ -32,9 +32,50 @@ def classify(stack, stderr):
     if re.search(r"\b(?:401|403|unauthorized|forbidden|auth(?:entication|orization)? failed|invalid credentials|certificate|SSL|TLS|integrity|EINTEGRITY|ERESOLVE|ELIFECYCLE|EACCES|EPERM|E401|E403|ENOSPC)\b", text, re.IGNORECASE):
         return "unknown_failure"
     if stack == "node":
-        codes = re.findall(r"^npm (?:ERR!|error) code ([^\s]+)\s*$", text, re.MULTILINE)
-        if len(codes) == 1 and codes[0] in {"EAI_AGAIN", "ECONNRESET"}:
-            return "transient_network"
+        # Positive grammar, not a denylist: every nonempty stderr line must
+        # be one recognized network diagnostic. A single unfamiliar line
+        # (including another npm error without a code) forbids retry.
+        lines = []
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            match = re.fullmatch(r"npm (?:ERR!|error)(?: (.*))?", line)
+            if not match:
+                return "unknown_failure"
+            lines.append((match.group(1) or "").strip())
+        codes = [line[5:] for line in lines if line.startswith("code ")]
+        if len(codes) != 1 or codes[0] not in {"EAI_AGAIN", "ECONNRESET"}:
+            return "unknown_failure"
+        code = codes[0]
+        common = {
+            "code " + code,
+            "errno " + code,
+            "network",
+            "network This is a problem related to network connectivity.",
+            "network In most cases you are behind a proxy or have bad network settings.",
+            "network If you are behind a proxy, please make sure that the",
+            "network 'proxy' config is set properly.  See: 'npm help config'",
+        }
+        details = ({"syscall getaddrinfo", "errno -3001"} if code == "EAI_AGAIN" else
+                   {"syscall read", "syscall write", "syscall connect", "errno -104",
+                    "network aborted", "network read ECONNRESET", "network socket hang up"})
+        host = r"[A-Za-z0-9.-]+"
+        url = r"https?://" + host + r"(?::[0-9]{1,5})?(?:/[^\s,]*)?"
+        reason = (r"getaddrinfo EAI_AGAIN " + host if code == "EAI_AGAIN" else
+                  r"(?:read ECONNRESET|socket hang up|connect ECONNRESET " + host + r":[0-9]{1,5})")
+        request = r"(?:network )?request to " + url + r" failed, reason: " + reason
+        log = r"A complete log of this run can be found in: [A-Za-z0-9_./:-]+"
+        legacy_log = r"A complete log of this run can be found in:"
+        legacy_path = r"[A-Za-z0-9_./:-]+/_logs/[A-Za-z0-9_./:-]+-debug-0\.log"
+        for index, line in enumerate(lines):
+            if line in common or line in details or re.fullmatch(request, line) or re.fullmatch(log, line):
+                continue
+            if line == legacy_log and index + 1 < len(lines) and re.fullmatch(legacy_path, lines[index + 1]):
+                continue
+            if index > 0 and lines[index - 1] == legacy_log and re.fullmatch(legacy_path, line):
+                continue
+            return "unknown_failure"
+        return "transient_network"
     elif stack == "python":
         errors = re.findall(r"^ERROR: (.+)$", text, re.MULTILINE)
         if len(errors) == 1 and errors[0].startswith("Could not install packages due to an OSError: HTTPSConnectionPool("):

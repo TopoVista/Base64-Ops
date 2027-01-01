@@ -15,6 +15,28 @@ exec(source, ns)
 classify = ns["classify"]
 assert classify("node", b"npm error code EAI_AGAIN\n") == "transient_network"
 assert classify("node", b"npm ERR! code ECONNRESET\n") == "transient_network"
+# Recognized network-only diagnostic blocks from contemporary and legacy npm
+# formats; URLs below are inert synthetic examples, never contacted.
+dns_npm = b"npm error code EAI_AGAIN\nnpm error syscall getaddrinfo\nnpm error errno EAI_AGAIN\nnpm error request to https://registry.npmjs.org/example failed, reason: getaddrinfo EAI_AGAIN registry.npmjs.org\nnpm error A complete log of this run can be found in: /home/runner/.npm/_logs/example-debug-0.log"
+reset_npm = b"npm ERR! code ECONNRESET\nnpm ERR! network read ECONNRESET\nnpm ERR! network This is a problem related to network connectivity.\nnpm ERR! network In most cases you are behind a proxy or have bad network settings.\nnpm ERR! network\nnpm ERR! network If you are behind a proxy, please make sure that the\nnpm ERR! network 'proxy' config is set properly.  See: 'npm help config'\nnpm ERR! A complete log of this run can be found in:\nnpm ERR!     /home/runner/.npm/_logs/example-debug-0.log"
+assert classify("node", dns_npm) == "transient_network"
+assert classify("node", reset_npm) == "transient_network"
+for mixed in [
+    b"npm error 404 Not Found",
+    b"npm error notarget No matching version found",
+    b"npm error package lock is invalid",
+    b"npm error Missing script: build",
+    b"npm error network unknown fatal package failure",
+    b"npm error syscall open",
+    b"npm error errno ECONNRESET",
+    b"npm error request to https://registry.npmjs.org/example failed, reason: unknown",
+    b"npm error A complete log of this run can be found in: package lock is invalid",
+    b"unexpected unknown stderr",
+    b"npm warn unknown state",
+]:
+    assert classify("node", dns_npm+b"\n"+mixed) == "unknown_failure"
+    assert classify("node", b"npm error code EAI_AGAIN\n"+mixed) == "unknown_failure"
+
 for text in [
     b"npm error code E401\n",
     b"npm error code ERESOLVE\n",
