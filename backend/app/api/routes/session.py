@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.api.deps import get_current_user
 from app.billing.usage_service import UsageService
@@ -47,6 +47,7 @@ from app.services.session_service import (
     request_delivery_approval,
     update_delivery_commit_message,
 )
+from app.services.workflow_snapshot_service import list_workflow_snapshots, read_workflow_snapshot
 
 router = APIRouter()
 usage_service = UsageService()
@@ -176,6 +177,25 @@ async def runs(
 @router.get("/{slug_id}/code/files")
 async def code_files(slug_id: str, user: dict = Depends(get_current_user)) -> dict:
     return await list_session_code_files(user["_id"], slug_id)
+
+
+@router.get("/{slug_id}/code/workflow-snapshots")
+async def workflow_snapshots(slug_id: str, user: dict = Depends(get_current_user)) -> JSONResponse:
+    result = await list_workflow_snapshots(user["_id"], slug_id)
+    return JSONResponse({**result, "accountId": user.get("clerkId")}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/{slug_id}/code/workflow-snapshot")
+async def workflow_snapshot(
+    slug_id: str,
+    sha: str = Query(max_length=40),
+    branch: str = Query(max_length=250),
+    path: str = Query(max_length=130),
+    blob: str = Query(max_length=40),
+    user: dict = Depends(get_current_user),
+) -> JSONResponse:
+    result = await read_workflow_snapshot(user["_id"], slug_id, sha, branch, path, blob)
+    return JSONResponse({**result, "accountId": user.get("clerkId")}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{slug_id}/code/commits")

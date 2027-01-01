@@ -1,0 +1,64 @@
+name: Repository playground exact source QA
+on:
+  pull_request:
+    paths:
+      - 'client/src/pages/session/**'
+      - 'client/src/pages/workflow-studio/**'
+      - 'client/src/lib/api.ts'
+      - 'client/scripts/check-repository*'
+      - 'client/scripts/check-workflow-retry.mjs'
+      - 'client/qa/repository-playground*'
+      - 'client/qa/vite.repository-playground.config.ts'
+      - 'backend/app/services/workflow_snapshot_service.py'
+      - 'backend/app/services/workspace_service.py'
+      - '.github/workflows/repository-playground-browser.yml'
+permissions:
+  contents: read
+concurrency:
+  group: repository-playground-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  exact-source-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: node --experimental-strip-types scripts/check-repository-workflow-playground.mjs
+      - run: node --experimental-strip-types scripts/check-workflow-retry.mjs
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/base64-playwright" --no-save --ignore-scripts playwright@1.66.1
+          "$RUNNER_TEMP/base64-playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build fixture and validate offline exact-source interactions
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/base64-playwright/node_modules/playwright/index.mjs
+          BROWSER_QA_ARTIFACTS: ${{ runner.temp }}/base64-repository-qa
+        run: |
+          npx vite build --config qa/vite.repository-playground.config.ts --outDir "$RUNNER_TEMP/base64-repository-build"
+          npm run preview -- --host 127.0.0.1 --port 4198 --strictPort --outDir "$RUNNER_TEMP/base64-repository-build" > "$RUNNER_TEMP/base64-repository-preview.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:4198/qa/repository-playground.html >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent --max-time 2 http://127.0.0.1:4198/qa/repository-playground.html >/dev/null
+          node scripts/check-repository-playground-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repository-playground-exact-source-browser
+          path: ${{ runner.temp }}/base64-repository-qa
+          retention-days: 3
+          if-no-files-found: warn

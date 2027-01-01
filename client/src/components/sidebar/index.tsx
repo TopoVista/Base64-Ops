@@ -25,10 +25,9 @@ const AppSidebar = () => {
   const handleSignOut = async () => {
     setSigningOut(true)
     await signOut()
-    queryClient.removeQueries({ queryKey: ["backend-user"] })
-    queryClient.removeQueries({ queryKey: ["user-sessions"] })
-    queryClient.removeQueries({ queryKey: ["github-repos"] })
-    navigate("/")
+    // Local client cache only; persisted repository sessions remain untouched.
+    queryClient.clear()
+    navigate("/sign-in",{replace:true})
     setSigningOut(false)
   }
 
@@ -61,7 +60,7 @@ const AppSidebar = () => {
 
   return (
     <Sidebar collapsible='icon' className='app-sidebar-shell border-r border-sidebar-border'>
-      <SidebarHeader className="flight-sidebar-brand"><Link to="/" className="flight-sidebar-logo" aria-label="Base64 Ops studio"><span><Workflow size={20}/></span>{state==="expanded"&&<strong>base64<span>/ops</span></strong>}</Link></SidebarHeader>
+      <SidebarHeader className="flight-sidebar-brand"><Link to="/new" className="flight-sidebar-logo" aria-label="Base64 Ops workspace"><span><Workflow size={20}/></span>{state==="expanded"&&<strong>base64<span>/ops</span></strong>}</Link></SidebarHeader>
 
       <SidebarContent className='flex gap-0 px-0 pb-3'>
         <NavItems onSearchClick={() => setSearchOpen(true)} />

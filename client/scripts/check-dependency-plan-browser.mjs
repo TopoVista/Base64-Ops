@@ -10,7 +10,7 @@ const baseUrl="http://127.0.0.1:4173";
 const artifacts=process.env.BROWSER_QA_ARTIFACTS;
 if(!artifacts) throw Error("BROWSER_QA_ARTIFACTS is required.");
 await mkdir(artifacts,{recursive:true});
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{})});
 try {
  for(const width of [1440,1528,390,320]){
   const context=await browser.newContext({viewport:{width,height:width===1528?643:900},reducedMotion:"reduce",serviceWorkers:"block"});

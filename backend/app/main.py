@@ -11,7 +11,19 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import ensure_user_indexes
 from app.api.middleware import RateLimitMiddleware, RequestBodyLimitMiddleware, SecurityHeadersMiddleware
-from app.api.routes import assistant, auth, billing, dev, diagnostic, github, incidents, memory, session, system
+from app.api.routes import (
+    assistant,
+    auth,
+    billing,
+    dev,
+    diagnostic,
+    github,
+    incidents,
+    memory,
+    session,
+    system,
+    workflow_review,
+)
 from app.billing.billing_service import BillingService
 from app.billing.usage_service import UsageService
 from app.core.access_logging import configure_access_log_redaction
@@ -265,6 +277,7 @@ app.include_router(diagnostic.router, prefix="/api", tags=["diagnostic"])
 
 # Agent sessions
 app.include_router(session.router, prefix="/api/session", tags=["session"])
+app.include_router(workflow_review.router, prefix="/api/session", tags=["session-workflow-review"])
 
 # In-product concierge for feature discovery, setup, and safe workflow guidance.
 app.include_router(assistant.router, prefix="/api/assistant", tags=["assistant"])

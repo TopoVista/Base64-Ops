@@ -1,0 +1,84 @@
+{
+  "repository": "TopoVista/Base64-Ops",
+  "headSha": "c838fe4d5f3f698014b2af5094cdcbd8c2019eb9",
+  "branch": "agent/indexed-workflow-review-integration-jan01",
+  "path": ".github/workflows/deployment-readiness.yml",
+  "blobSha": "b174b74550e74bd4898f3c60f9dafc46c7509120",
+  "sha256": "d43a1957958e7ff7107a0d3b9c074d3da536c135ee43a419bab7dce48b088100",
+  "content": "name: Deployment readiness\n\non:\n  pull_request:\n    paths:\n      - \"backend/**\"\n      - \"client/**\"\n      - \"render.yaml\"\n      - \".github/workflows/deployment-readiness.yml\"\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n\njobs:\n  backend:\n    name: Backend release checks\n    runs-on: ubuntu-24.04\n    defaults:\n      run:\n        working-directory: backend\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.13.5\"\n      - run: pip install -r requirements.txt\n      - run: python -m ruff check .\n      - run: python -m pytest -q\n      - run: python -m evals.runner --mode deterministic\n\n  frontend:\n    name: Vercel production build\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: client\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version-file: client/.nvmrc\n          cache: npm\n          cache-dependency-path: client/package-lock.json\n      - run: npm ci\n      - run: npx tsc --noEmit\n      - run: npm run build\n",
+  "simulation": {
+    "repository": "TopoVista/Base64-Ops",
+    "commit_sha": "c838fe4d5f3f698014b2af5094cdcbd8c2019eb9",
+    "workflow_path": ".github/workflows/deployment-readiness.yml",
+    "source_sha256": "d43a1957958e7ff7107a0d3b9c074d3da536c135ee43a419bab7dce48b088100",
+    "git_blob_oid": "b174b74550e74bd4898f3c60f9dafc46c7509120",
+    "mode": "declared_static_dry_run",
+    "executed": false,
+    "assumed_outcomes": [
+      [
+        "backend",
+        "failure"
+      ]
+    ],
+    "proposed_dependency": [
+      "backend",
+      "frontend"
+    ],
+    "before": [
+      {
+        "id": "backend",
+        "needs": [],
+        "declared_stage": 1,
+        "state": "scenario_failure",
+        "blocked_by": [],
+        "awaiting": [],
+        "unknown_reasons": []
+      },
+      {
+        "id": "frontend",
+        "needs": [],
+        "declared_stage": 1,
+        "state": "ready_if_triggered",
+        "blocked_by": [],
+        "awaiting": [],
+        "unknown_reasons": []
+      }
+    ],
+    "after": [
+      {
+        "id": "backend",
+        "needs": [],
+        "declared_stage": 1,
+        "state": "scenario_failure",
+        "blocked_by": [],
+        "awaiting": [],
+        "unknown_reasons": []
+      },
+      {
+        "id": "frontend",
+        "needs": [
+          "backend"
+        ],
+        "declared_stage": 2,
+        "state": "blocked_by_prerequisite",
+        "blocked_by": [
+          "backend"
+        ],
+        "awaiting": [],
+        "unknown_reasons": []
+      }
+    ],
+    "affected_jobs": [
+      "frontend"
+    ],
+    "limitations": [
+      "Input outcomes are explicit scenario assumptions, not observed CI outcomes.",
+      "Stages describe declared precedence, not time, runners, capacity or actual execution.",
+      "Readiness assumes the workflow was triggered; filters, permissions and global controls are not evaluated.",
+      "Structural validation covers a bounded subset, not GitHub runner or workflow validation.",
+      "No steps, expressions, shell commands, secrets, runner platform or deployment are evaluated or executed.",
+      "Unknown job controls are not resolved; proposed dependencies are graph-only, not safe-to-apply verdicts.",
+      "Historical replay and actual validated runner execution are not implemented in this model."
+    ]
+  }
+}
