@@ -1,0 +1,65 @@
+{
+  "repository": "example/repo-d",
+  "headSha": "7110a888f83b01d8f9411d00d738b54b4a6e30f2",
+  "branch": "main",
+  "path": ".github/workflows/ci.yml",
+  "blobSha": "1917654e86ac9e218ad9fde722f52a7529e66eb5",
+  "sha256": "aa4dfca76ea54d06986b3fea6fef40d202a35bcecc69062a439c52f5a001ea38",
+  "content": "name: Exact fixture\non: [pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo fixture\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n      - run: npm ci\n      - run: npm run build\n",
+  "proposal": {
+    "owner_id": "synthetic",
+    "session_id": "d",
+    "repository_id": "https://github.com/example/repo-d",
+    "base_sha": "7110a888f83b01d8f9411d00d738b54b4a6e30f2",
+    "source_job": "build",
+    "source_receipts": [
+      {
+        "path": ".github/workflows/ci.yml",
+        "git_blob_oid": "1917654e86ac9e218ad9fde722f52a7529e66eb5",
+        "sha256": "aa4dfca76ea54d06986b3fea6fef40d202a35bcecc69062a439c52f5a001ea38"
+      },
+      {
+        "path": "package.json",
+        "git_blob_oid": "ef2817ed08e37b9acacdfec6e033e83524b8d94e",
+        "sha256": "e6e7ed2ca3166877c5c058e48745e90a76c1f854cc1166c8d47f0d2345484240"
+      },
+      {
+        "path": "package-lock.json",
+        "git_blob_oid": "246dd0a3c45443e64a30ddd56ee5f640185fb286",
+        "sha256": "5c52ffc6d8ce6ffda894685da1a04ad5f760d30128546ccebcad3115947c5ba8"
+      }
+    ],
+    "status": "proposed_not_executed",
+    "coverage": "targeted_node_build_only",
+    "proposal": {
+      "summary": "Add manual candidate Node build verification",
+      "rationale": "The selected pinned CI job declares a four-step Node build with structurally matching lock metadata. Add a separate manually dispatched targeted verification workflow; human review and repository setup are required.",
+      "evidence_ids": [
+        "fixture-evidence"
+      ],
+      "edits": [
+        {
+          "path": ".github/workflows/base64-candidate-verify.yml",
+          "operation": "create",
+          "reason": "Dedicated reviewable candidate verification entry",
+          "evidence_ids": [
+            "fixture-evidence"
+          ],
+          "expected_original_hash": null,
+          "proposed_content": "name: Base64 candidate Node build\non:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  verify-node-build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n      - uses: actions/setup-node@v4\n        with:\n          node-version: \"22\"\n      - name: Install locked dependencies\n        run: npm ci\n      - name: Build exact candidate\n        run: npm run build\n"
+        }
+      ],
+      "assumptions": [],
+      "unresolved_questions": []
+    },
+    "proposed_content_sha256": "568f5ff492acae5136acdcfc626df8b97531c4065f8e53a035e05841a10cc599",
+    "unified_diff": "--- /dev/null\n+++ b/.github/workflows/base64-candidate-verify.yml\n@@ -0,0 +1,20 @@\n+name: Base64 candidate Node build\n+on:\n+  workflow_dispatch:\n+permissions:\n+  contents: read\n+jobs:\n+  verify-node-build:\n+    runs-on: ubuntu-24.04\n+    timeout-minutes: 15\n+    steps:\n+      - uses: actions/checkout@v4\n+        with:\n+          persist-credentials: false\n+      - uses: actions/setup-node@v4\n+        with:\n+          node-version: \"22\"\n+      - name: Install locked dependencies\n+        run: npm ci\n+      - name: Build exact candidate\n+        run: npm run build\n",
+    "required_review": [
+      "Confirm exact repository, base SHA, new workflow diff and package build script.",
+      "The existing GitHub App opt-in requires separate repository-scoped Contents and Actions read/write; no secret or permission is added here.",
+      "The workflow must be reviewed and merged on the default branch before separate candidate-verification authorization.",
+      "The workflow executes repository-owned npm lifecycle/build scripts after explicit approval; it is not a sandbox and does not verify all CI or lockfile installability.",
+      "Action version tags follow the existing repo convention and are not immutable; review/pin them according to repository policy."
+    ]
+  }
+}

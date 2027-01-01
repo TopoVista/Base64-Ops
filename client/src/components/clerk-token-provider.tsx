@@ -22,7 +22,7 @@ const ClerkApiTokenContext = createContext<ClerkApiTokenState>({
 export const useClerkApiToken = () => useContext(ClerkApiTokenContext);
 
 const ClerkTokenProvider = ({ children }: { children: React.ReactNode }) => {
-  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn, userId, sessionId } = useAuth();
   const [tokenState, setTokenState] = useState<ClerkApiTokenState>({
     isReady: false,
     hasToken: false,
@@ -39,15 +39,19 @@ const ClerkTokenProvider = ({ children }: { children: React.ReactNode }) => {
     setTokenState({ isReady: false, hasToken: false });
     void getToken().then((token) => {
       if (!active) return;
-      setTokenGetter((options) => getToken(options));
+      setTokenGetter(async (options) => {
+        if (!active) return null;
+        const fresh = await getToken(options);
+        return active ? fresh : null;
+      });
       setTokenState({ isReady: true, hasToken: Boolean(token) });
     }).catch(() => {
       if (!active) return;
       setTokenGetter(async () => null);
       setTokenState({ isReady: true, hasToken: false });
     });
-    return () => { active = false; };
-  }, [getToken, isLoaded, isSignedIn]);
+    return () => { active = false; setTokenGetter(async () => null); };
+  }, [getToken, isLoaded, isSignedIn, userId, sessionId]);
 
   return <ClerkApiTokenContext.Provider value={tokenState}>{children}</ClerkApiTokenContext.Provider>;
 };

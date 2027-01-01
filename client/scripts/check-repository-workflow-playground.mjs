@@ -68,3 +68,38 @@ for(const change of [{accountId:"clerk-b"},{sessionOwnerId:"owner-b"},{slugId:"a
  await assert.rejects(requestWorkflowSnapshot("https://api.invalid",scope,async()=>jwt("clerk-a"),"workflow-snapshot",undefined,async()=>new Response(JSON.stringify({...bound,...change}))),/account or expected branch changed/);
 }
 console.log("Owner/token race, same-slug tenant mismatch and expected branch validation passed.");
+
+const {readFile}=await import("node:fs/promises");
+const {verifyScenario,verifyNodeReview}=await import("../src/pages/session/workflow-scenario-model.ts");
+const {requestWorkflowReview}=await import("../src/pages/session/workflow-snapshot-auth.ts");
+const real=JSON.parse(await readFile(new URL("../qa/repository-playground-public.json",import.meta.url),"utf8"));
+const realScope={accountId:"synthetic-clerk",sessionOwnerId:"synthetic",slugId:"c",branches:[real.branch]};
+const realEntry={path:real.path,blobSha:real.blobSha};
+const realInventory=verifyInventory({...real,workflows:[realEntry],truncated:false},real.repository);
+const realLoaded=await loadSnapshot(real,realInventory,realEntry);
+const realEnvelope={...real,accountId:realScope.accountId,sessionOwnerId:realScope.sessionOwnerId,slugId:realScope.slugId};
+const realInput={outcomes:[{job:"backend",outcome:"failure"}],addDependency:{from:"backend",to:"frontend"}};
+const decision=verifyScenario(realEnvelope,realScope,realLoaded,realInput);
+assert.equal(decision.after.find(x=>x.id==="frontend").state,"blocked_by_prerequisite");
+for(const change of [{executed:true},{commit_sha:"f".repeat(40)},{assumed_outcomes:[["backend","success"]]},{proposed_dependency:["frontend","backend"]},{mode:"runtime"},{before:real.simulation.before.map(x=>({...x,needs:["frontend"]}))}]){
+ assert.throws(()=>verifyScenario({...realEnvelope,simulation:{...real.simulation,...change}},realScope,realLoaded,realInput),/did not match/);
+}
+for(const change of [{accountId:"other"},{sessionOwnerId:"other"},{slugId:"other"},{sha256:"a".repeat(64)}]){
+ assert.throws(()=>verifyScenario({...realEnvelope,...change},realScope,realLoaded,realInput));
+}
+const fixtureNode=JSON.parse(await readFile(new URL("../qa/repository-playground-node.json",import.meta.url),"utf8"));
+const nodeScope={...realScope,slugId:"d",branches:["main"]};const nodeEntry={path:fixtureNode.path,blobSha:fixtureNode.blobSha};
+const nodeLoaded=await loadSnapshot(fixtureNode,verifyInventory({...fixtureNode,workflows:[nodeEntry],truncated:false},fixtureNode.repository),nodeEntry);
+const nodeEnvelope={...fixtureNode,accountId:nodeScope.accountId,sessionOwnerId:nodeScope.sessionOwnerId,slugId:"d"};
+const nodeResult=await verifyNodeReview(nodeEnvelope,nodeScope,nodeLoaded,"build","d","https://github.com/example/repo-d");
+assert.equal(nodeResult.status,"proposed_not_executed");
+for(const change of [{owner_id:"wrong"},{session_id:"wrong"},{source_job:"lint"},{status:"verified"},{coverage:"all_ci"},{unified_diff:fixtureNode.proposal.unified_diff.replace("npm ci","npm install")},{proposed_content_sha256:"d".repeat(64)}]){
+ await assert.rejects(verifyNodeReview({...nodeEnvelope,proposal:{...fixtureNode.proposal,...change}},nodeScope,nodeLoaded,"build","d","https://github.com/example/repo-d"));
+}
+let tokenRelease;let postCalled=false;
+const stalePost=requestWorkflowReview("https://api.invalid",realScope,()=>new Promise(resolve=>{tokenRelease=resolve}),"workflow-simulation",realInput,undefined,async()=>{postCalled=true;return new Response(JSON.stringify(realEnvelope))});
+tokenRelease(jwt("other-clerk"));await assert.rejects(stalePost,/account changed/);assert.equal(postCalled,false);
+const controller=new AbortController();controller.abort();
+await assert.rejects(requestWorkflowReview("https://api.invalid",realScope,async()=>jwt(realScope.accountId),"workflow-simulation",realInput,controller.signal,async()=>{postCalled=true;return new Response(JSON.stringify(realEnvelope))}),/superseded/);
+assert.equal(postCalled,false);
+console.log("Actual pinned public simulation, local compiler receipt, malformed response and owner-bound POST checks passed.");

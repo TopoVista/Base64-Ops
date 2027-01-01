@@ -581,7 +581,7 @@ function Pipelines({ data }: { data: SingleSessionResponse }) {
           </button>
         </div>
       </div>
-      {playgroundOwner&&<RepositoryWorkflowPlayground key={JSON.stringify([playgroundOwner,data.session.userId,data.session.slugId,data.session.repoUrl,data.session.branchName,data.session.defaultBranch])} session={data.session} accountId={playgroundOwner} getToken={playgroundToken}/>}
+      {playgroundOwner&&<RepositoryWorkflowPlayground key={JSON.stringify([playgroundOwner,data.session.userId,data.session._id,data.session.slugId,data.session.repoUrl,data.session.branchName,data.session.defaultBranch])} session={data.session} accountId={playgroundOwner} getToken={playgroundToken}/>}
       <PipelinesLegacy data={data} />
     </>
   );

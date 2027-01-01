@@ -31,3 +31,16 @@ export async function requestWorkflowSnapshot(base:string|undefined,scope:Workfl
  assertWorkflowScope(result,scope);
  return result;
 }
+
+// These POSTs carry proposed assumptions only. They are read-only scoped review
+// endpoints; no provider action, execution, approval or persistent write.
+export async function requestWorkflowReview(base:string|undefined,scope:WorkflowScope,getToken:()=>Promise<string|null>,suffix:"workflow-simulation"|"workflow-node-proposal",body:unknown,signal?:AbortSignal,request:typeof fetch=fetch){
+ if(!base)throw Error("Repository review unavailable.");
+ const token=await getToken();assertWorkflowToken(token,scope);
+ if(signal?.aborted)throw Error("Repository review superseded.");
+ const response=await request(base.replace(/\/$/,"")+"/session/"+encodeURIComponent(scope.slugId)+"/code/"+suffix,{
+  method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},credentials:"omit",cache:"no-store",signal,body:JSON.stringify(body)
+ });
+ if(!response.ok)throw Error("Exact-revision review unavailable. Check the ready repository index, current source evidence and supported workflow declaration; no change was made.");
+ const result:unknown=await response.json();assertWorkflowScope(result,scope);return result;
+}

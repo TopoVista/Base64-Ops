@@ -62,6 +62,42 @@ try{
    assert.equal(await page.getByRole("button",{name:/lint/}).count(),0);
    assert.equal(await button("Download local review receipt").count(),0);
    await overflow();await page.screenshot({path:join(artifacts,`same-repo-new-owner-${width}.png`),fullPage:true});
+   // Real pinned public YAML, exact model result from /session workflow simulation.
+   await button("Switch account").click();await button("Pinned public repo").click();
+   await button("Load repository workflows").click();await button("deployment-readiness.yml").click();
+   const scenario=page.getByRole("region",{name:"Indexed workflow scenario"});
+   await scenario.getByLabel("backend assumption").selectOption("failure");
+   await scenario.getByLabel("Scenario upstream job").selectOption("backend");
+   await scenario.getByLabel("Scenario downstream job").selectOption("frontend");
+   await scenario.getByRole("button",{name:"Evaluate static scenario"}).click();
+   await scenario.getByRole("status").waitFor();
+   // Superseded in-flight review must not survive assumption edits.
+   await scenario.getByLabel("backend assumption").selectOption("success");
+   await page.evaluate("window.releaseScenarioFixture()");
+   assert.equal(await scenario.getByRole("region",{name:"Static scenario decisions"}).count(),0);
+   await scenario.getByLabel("backend assumption").selectOption("failure");
+   await scenario.getByRole("button",{name:"Evaluate static scenario"}).click();
+   await scenario.getByRole("status").waitFor();await page.evaluate("window.releaseScenarioFixture()");
+   const decisions=scenario.getByRole("region",{name:"Static scenario decisions"});
+   await decisions.waitFor();assert.match(await decisions.innerText(),/Ready if triggered/);assert.match(await decisions.innerText(),/Blocked by prerequisite/);
+   await overflow();await page.screenshot({path:join(artifacts,`public-pinned-scenario-${width}.png`),fullPage:true});
+   // Unsupported Node job must explicitly abstain and never show a diff.
+   await scenario.getByRole("button",{name:"Check eligibility and preview"}).click();
+   await scenario.getByRole("alert").waitFor();assert.equal(await scenario.getByRole("region",{name:"Node verification review proposal"}).count(),0);
+   await button("Node fixture").click();await load();
+   await page.getByRole("button",{name:/^build/}).first().click();
+   const nodeScenario=page.getByRole("region",{name:"Indexed workflow scenario"});
+   await nodeScenario.getByRole("button",{name:"Check eligibility and preview"}).click();
+   const nodeReview=nodeScenario.getByRole("region",{name:"Node verification review proposal"});
+   await nodeReview.waitFor();assert.match(await nodeReview.innerText(),/not executed/i);
+   assert.ok(await nodeReview.getByRole("button",{name:"Download Node review receipt"}).isDisabled());
+   await nodeReview.getByRole("checkbox").check();
+   const [nodeDownload]=await Promise.all([page.waitForEvent("download"),nodeReview.getByRole("button",{name:"Download Node review receipt"}).click()]);
+   const nodeReceipt=JSON.parse(await readFile(await nodeDownload.path(),"utf8"));
+   assert.equal(nodeReceipt.status,"proposed_not_executed");assert.equal(nodeReceipt.coverage,"targeted_node_build_only");
+   await overflow();await page.screenshot({path:join(artifacts,`node-review-${width}.png`),fullPage:true});
+   await button("Switch account").click();
+   assert.equal(await page.getByRole("region",{name:"Node verification review proposal"}).count(),0);
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
    console.log(`${width}px: cross-repo and same-repo owner race, static-only graph, dependency/recovery receipt, no overflow or external requests`);
   }finally{await context.close()}

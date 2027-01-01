@@ -9,24 +9,17 @@ type PriorLocation = {
 };
 
 function isAllowedPostAuthPath(value: string): boolean {
-  if (
-    !value.startsWith("/") ||
-    value.startsWith("//") ||
-    value.includes("\\") ||
-    value.includes("\u0000")
-  ) {
-    return false;
-  }
-
+  if (!value.startsWith("/") || value.startsWith("//") || value.includes(String.fromCharCode(92)) || [...value].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return false;
   const pathname = value.split(/[?#]/, 1)[0];
-  return (
-    pathname === "/new" ||
-    pathname === "/planner" ||
-    pathname === "/incidents" ||
-    pathname === "/billing" ||
-    pathname.startsWith("/session/") ||
-    pathname.startsWith("/dev/runs/")
-  );
+  // Permit exact private utilities and bounded identifiers only. Encoded
+  // separators, dot traversal and auth routes are never return destinations.
+  return [
+    "/new", "/planner", "/incidents", "/billing", "/release-desk",
+    "/ci-review", "/source-graph", "/source-graph/compare", "/guide",
+  ].includes(pathname)
+    || /^\/session\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)?$/.test(pathname)
+    || /^\/incidents\/[A-Za-z0-9_-]+$/.test(pathname)
+    || /^\/dev\/runs\/[A-Za-z0-9_-]+$/.test(pathname);
 }
 
 function fromLocationState(state: unknown): string | null {
