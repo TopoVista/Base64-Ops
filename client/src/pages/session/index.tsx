@@ -209,12 +209,20 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
     staleTime: 30_000,
     retry: false,
   });
-  const dependencyUnavailable = health?.status === "degraded" || healthError;
+  const dependencyUnavailable = !healthFetching && Boolean(
+    healthError || health?.status === "degraded" || health?.database === "unavailable",
+  );
+  const dependencyConfirmed = !healthFetching && !healthError &&
+    health?.status === "healthy" && health?.database === "connected";
   const dependencyLabel = healthError
     ? "API unavailable"
     : health?.database === "unavailable"
       ? "MongoDB unavailable"
-      : "API connected";
+      : dependencyUnavailable
+        ? "API degraded"
+        : dependencyConfirmed
+          ? "API connected"
+          : "API status unknown";
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border bg-background/90 px-6 py-3 text-xs text-muted-foreground">
       <span className="font-medium text-foreground">
@@ -255,7 +263,9 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
           "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-60",
           dependencyUnavailable
             ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-            : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+            : dependencyConfirmed
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-border bg-muted text-muted-foreground",
         )}
       >
         {healthFetching ? "Checking connection…" : dependencyLabel}
@@ -264,7 +274,9 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
         <span className="text-xs text-muted-foreground">
           {healthError
             ? "Check the configured backend URL, then retry."
-            : "Restore Atlas connectivity, then retry."}
+            : health?.database === "unavailable"
+              ? "Restore Atlas connectivity, then retry."
+              : "Check the backend dependency status, then retry."}
         </span>
       ) : null}
       <Link
@@ -278,145 +290,124 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
     </div>
   );
 }
+function SessionActionLink({ to, children, primary = false }: {
+  to: string;
+  children: React.ReactNode;
+  primary?: boolean;
+}) {
+  return <Link to={to} className={cn(
+    "inline-flex min-h-10 items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    primary ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90" : "border-border bg-background text-foreground hover:bg-muted",
+  )}>{children}<ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" /></Link>;
+}
+
+function SessionEmptyState({ title, detail, action }: {
+  title: string;
+  detail: string;
+  action?: React.ReactNode;
+}) {
+  return <div className="rounded-md border border-border bg-background p-4 sm:p-5">
+    <p className="font-semibold text-foreground">{title}</p>
+    <p className="mt-1 max-w-2xl break-words text-sm leading-6 text-muted-foreground">{detail}</p>
+    {action ? <div className="mt-4 flex flex-wrap gap-2">{action}</div> : null}
+  </div>;
+}
+
+function SessionFact({ name, value, mono = false }: {
+  name: string;
+  value: React.ReactNode;
+  mono?: boolean;
+}) {
+  return <div className="min-w-0 border-b border-border py-3 last:border-b-0">
+    <dt className="text-xs font-medium text-muted-foreground">{name}</dt>
+    <dd className={cn("mt-1 break-words text-sm font-medium", mono && "font-mono")}>{value}</dd>
+  </div>;
+}
+
 export function Overview({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;
   const ci = s?.ci;
   const evidence = describeOverviewEvidence(s);
   const approval = evidence.recordedPendingApproval;
+  const base = `/session/${data.session.slugId}`;
+  const indexReady = data.session.indexStatus === "ready";
   return (
     <>
-      <PageTitle
-        title="Overview"
-        description="Latest recorded repository evidence and approval requests. Live remote revision, index freshness and active approval status are not verified."
-      />
-      <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 xl:grid-cols-3">
-        <Panel title="Recorded repository" icon={CheckCircle2}>
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Repository</dt>
-              <dd className="truncate">
-                {s?.repository?.name ??
-                  data.session.repoName ??
-                  "Not connected"}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Investigation revision</dt>
-              <dd className="font-mono">
-                {shortSha(s?.repository?.commit_sha)}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-muted-foreground">Last index status</dt>
-              <dd>{data.session.indexStatus ?? "not started"}</dd>
-            </div>
-          </dl>
-        </Panel>
-        <Panel title="Latest recorded investigation" icon={FileSearch}>
-          {s?.investigation ? (
-            <>
-              <p className="text-sm font-medium">
-                Recorded result: {label(s.investigation.status)}
-              </p>
-              {evidence.approvalMismatch ? (
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">{evidence.approvalMismatch}</p>
-              ) : null}
-              <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">
-                {s.investigation.summary}
-              </p>
-              <Link
-                className="mt-3 inline-block text-sm text-primary hover:underline"
-                to={`/session/${data.session.slugId}/investigation`}
-              >
-                Review evidence and hypotheses
-              </Link>
-            </>
-          ) : (
-            <Empty>Run an investigation to create a traceable diagnosis.</Empty>
-          )}
-        </Panel>
-        <Panel title="Approval evidence" icon={ShieldCheck}>
-          {approval ? (
-            <>
-              <p className="break-words text-sm font-medium">{approval.summary}</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Recorded request marked pending. Active approval status is not verified. This stored request may be outdated.
-              </p>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Recorded risk: {approval.riskLevel ?? "approval required"}
-              </p>
-              <Link
-                className="mt-3 inline-block text-sm text-primary hover:underline"
-                to={`/session/${data.session.slugId}/history`}
-              >
-                View recorded run history
-              </Link>
-            </>
-          ) : (
-            <Empty>
-              {evidence.approvalEmptyLabel}
-            </Empty>
-          )}
-        </Panel>
-        <Panel title="Recorded CI signal" icon={Workflow} className="xl:col-span-2">
-          {ci ? (
-            <div className="grid gap-2 text-sm md:grid-cols-2">
-              <p>
-                <span className="text-muted-foreground">Workflow:</span>{" "}
-                {ci.workflow_name ?? "Unknown"} · run #{ci.run_id}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Run SHA:</span>{" "}
-                <span className="font-mono">{shortSha(ci.head_sha)}</span>
-              </p>
-              <p>
-                <span className="text-muted-foreground">Failed jobs:</span>{" "}
-                {ci.failed_jobs.map((job) => job.name).join(", ") || "None"}
-              </p>
-              <p className="min-w-0 break-words">
-                <span className="text-muted-foreground">Recorded applicability:</span>{" "}
-                {evidence.recordedCiLabel}
-              </p>
-              <p className="min-w-0 break-words">
-                <span className="text-muted-foreground">Comparison checkout:</span>{" "}
-                <span className="font-mono">{shortSha(ci.current_head_sha)}</span>
-              </p>
-              <p className="min-w-0 break-words">
-                <span className="text-muted-foreground">Live applicability:</span>{" "}
-                {evidence.liveCiLabel}
-              </p>
-              {evidence.ciRevisionMismatch ? (
-                <p className="text-xs leading-5 text-muted-foreground md:col-span-2">
-                  The recorded comparison checkout differs from the investigation revision. Treat the assessment as historical.
+      <PageTitle title="Overview" description="Latest recorded repository evidence and approval requests. Live remote revision, index freshness and active approval status are not verified." />
+      <div className="space-y-5 p-4 sm:p-6">
+        <section className="overflow-hidden rounded-md border border-border bg-background">
+          <div className="border-b border-border bg-muted/20 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="break-words text-lg font-semibold">{s?.repository?.name ?? data.session.repoName ?? "Repository not connected"}</h2>
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  <GitBranch aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="break-all">{s?.repository?.branch ?? data.session.branchName ?? data.session.defaultBranch ?? "Branch unavailable"}</span>
+                  <Badge variant="outline">{indexReady ? "Index recorded ready" : `Index ${data.session.indexStatus ?? "not started"}`}</Badge>
                 </p>
-              ) : null}
+              </div>
+              {data.session.repoUrl ? <SessionActionLink to={`${base}/pipelines`} primary>Open repository pipelines</SessionActionLink> : null}
             </div>
-          ) : (
-            <Empty>
-              No GitHub Actions failure has been investigated in this session.
-            </Empty>
-          )}
-        </Panel>
-        <Panel title="Next safe actions" icon={Activity}>
-          {data.session.repoUrl ? (
-            <div className="flex flex-wrap gap-2">
-              <Link
-                className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
-                to={`/session/${data.session.slugId}/assistant`}
-              >
-                Ask the assistant
-              </Link>
-              <Link
-                className="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted"
-                to={`/session/${data.session.slugId}/knowledge`}
-              >
-                Check knowledge index
-              </Link>
-            </div>
-          ) : (
-            <Empty>Connect a repository before beginning a session.</Empty>
-          )}
-        </Panel>
+          </div>
+          <div className="grid grid-cols-1 gap-x-6 px-4 sm:grid-cols-3 sm:px-5">
+            <SessionFact name="Investigation revision" value={s?.repository?.commit_sha ? shortSha(s.repository.commit_sha) : "No investigation revision"} mono={Boolean(s?.repository?.commit_sha)} />
+            <SessionFact name="Last index recorded" value={data.session.indexedAt ? formatHistoricalTimestamp(data.session.indexedAt) : "Timestamp unavailable"} />
+            <SessionFact name="Retained evidence" value={s?.evidence ? `${s.evidence.length} investigation items` : "No evidence recorded"} />
+          </div>
+          {data.session.indexTruncated ? <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground sm:px-5">Index coverage is bounded; some repository files may not have been retained.</p> : null}
+        </section>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0 space-y-5">
+            <Panel title="Recorded CI signal" icon={Workflow}>
+              {ci ? <>
+                <div className="rounded-md border border-border bg-background p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="break-words text-base font-semibold">{ci.workflow_name ?? "Workflow"} · run #{ci.run_id}</h2>
+                      <p className="mt-1 text-xs text-muted-foreground">Historical CI evidence</p>
+                    </div>
+                    <Badge variant="outline">{ci.failed_jobs.length} failed job{ci.failed_jobs.length === 1 ? "" : "s"}</Badge>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-1 gap-x-5 sm:grid-cols-2">
+                    <SessionFact name="Run SHA:" value={shortSha(ci.head_sha)} mono />
+                    <SessionFact name="Comparison checkout:" value={shortSha(ci.current_head_sha)} mono />
+                    <SessionFact name="Recorded applicability:" value={evidence.recordedCiLabel} />
+                    <SessionFact name="Live applicability:" value={evidence.liveCiLabel} />
+                  </dl>
+                  {evidence.ciRevisionMismatch ? <p className="mt-3 rounded-md border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">The recorded comparison checkout differs from the investigation revision. Treat the assessment as historical.</p> : null}
+                  <h3 className="mt-4 text-sm font-semibold">Recorded failed jobs</h3>
+                  {ci.failed_jobs.length ? <ul className="mt-2 divide-y divide-border">{ci.failed_jobs.map((job, idx) => <li key={`${job.name}-${idx}`} className="py-2 text-sm"><span className="break-words font-medium">{job.name}</span>{job.failed_step ? <span className="mt-1 block break-words text-xs text-muted-foreground">{job.failed_step}</span> : null}</li>)}</ul> : <p className="mt-2 text-sm text-muted-foreground">None recorded.</p>}
+                </div>
+              </> : <SessionEmptyState title="No recorded failed-run evidence" detail={indexReady ? "Repository indexing is not CI investigation. Inspect the repository’s actual declared pipeline, or use the existing code workspace to collect failed-run evidence." : "A GitHub Actions failure has not been investigated in this session. Connect and index the repository before collecting evidence."} action={data.session.repoUrl ? <SessionActionLink to={`${base}/code`}>Open code and safe repair</SessionActionLink> : undefined} />}
+            </Panel>
+            <Panel title="Latest recorded investigation" icon={FileSearch}>
+              {s?.investigation ? <div className="rounded-md border border-border bg-background p-4">
+                <Badge variant="outline">Recorded result: {label(s.investigation.status)}</Badge>
+                {evidence.approvalMismatch ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{evidence.approvalMismatch}</p> : null}
+                <p className="mt-3 break-words text-sm leading-6">{s.investigation.summary}</p>
+                <div className="mt-3 flex flex-wrap gap-2"><SessionActionLink to={`${base}/investigation`}>Review evidence and hypotheses</SessionActionLink></div>
+              </div> : <SessionEmptyState title="Investigation not recorded" detail="A traceable diagnosis appears here after an investigation is saved; a ready knowledge index alone does not establish CI health." action={data.session.repoUrl ? <SessionActionLink to={`${base}/assistant`}>Ask the assistant</SessionActionLink> : undefined} />}
+            </Panel>
+          </div>
+          <aside className="min-w-0 space-y-5">
+            <Panel title="Next safe actions" icon={Activity}>
+              {data.session.repoUrl ? <div className="flex flex-col gap-2">
+                <SessionActionLink to={`${base}/knowledge`}>Check knowledge index</SessionActionLink>
+                <SessionActionLink to={`${base}/history`}>Inspect historical evidence</SessionActionLink>
+                <SessionActionLink to={`${base}/assistant`}>Ask the assistant</SessionActionLink>
+              </div> : <Empty>Connect a repository before beginning a session.</Empty>}
+            </Panel>
+            <Panel title="Approval evidence" icon={ShieldCheck}>
+              {approval ? <>
+                <p className="break-words text-sm font-semibold">{approval.summary}</p>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">Recorded request marked pending. Active approval status is not verified. This stored request may be outdated.</p>
+                <p className="mt-2 text-sm text-muted-foreground">Recorded risk: {approval.riskLevel ?? "approval required"}</p>
+                <Link className="mt-3 inline-block text-sm text-primary hover:underline" to={`${base}/history`}>View recorded run history</Link>
+              </> : <Empty>{evidence.approvalEmptyLabel}</Empty>}
+            </Panel>
+          </aside>
+        </div>
       </div>
     </>
   );
@@ -430,10 +421,10 @@ function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
   return (
     <>
       <PageTitle
-        title="Pipelines"
-        description="Read-only GitHub Actions evidence associated with the selected run. Workflow commands are displayed as repository data and are never executed by Base64."
+        title="Run evidence"
+        description="Recorded GitHub Actions failure evidence, separate from the committed declaration graph above."
       />
-      <div className="grid gap-4 p-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
+      <div className="grid min-w-0 gap-3 p-3 sm:p-6 xl:grid-cols-[minmax(0,1fr)_minmax(15rem,21rem)]">
         <div className="space-y-4">
           <Panel title="Run and job status" icon={Workflow}>
             {ci ? (
@@ -472,8 +463,7 @@ function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
               </>
             ) : (
               <Empty>
-                No selected failed Actions run. Ask “Why did CI fail?” to gather
-                an authorized, read-only CI investigation.
+                No recorded failed Actions run. Use Analyze latest failed CI above to collect evidence on demand.
               </Empty>
             )}
           </Panel>
@@ -559,7 +549,8 @@ function Pipelines({ data }: { data: SingleSessionResponse }) {
   }, [location.pathname, location.state, navigate, refresh]);
   return (
     <>
-      <div className="border-b border-border bg-primary/5 px-6 py-4">
+      {playgroundOwner&&<RepositoryWorkflowPlayground key={JSON.stringify([playgroundOwner,data.session.userId,data.session._id,data.session.slugId,data.session.repoUrl,data.session.branchName,data.session.defaultBranch,data.session.indexStatus,data.session.indexedAt])} session={data.session} accountId={playgroundOwner} getToken={playgroundToken}/>}
+      <div className="border-b border-border bg-primary/5 px-3 py-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold">
@@ -575,101 +566,61 @@ function Pipelines({ data }: { data: SingleSessionResponse }) {
             type="button"
             onClick={() => refresh.mutate()}
             disabled={refresh.isPending}
-            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-60"
+            className="min-h-11 rounded-md border border-border bg-card px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >
             {refresh.isPending ? "Analyzing CI…" : "Analyze latest failed CI"}
           </button>
         </div>
       </div>
-      {playgroundOwner&&<RepositoryWorkflowPlayground key={JSON.stringify([playgroundOwner,data.session.userId,data.session._id,data.session.slugId,data.session.repoUrl,data.session.branchName,data.session.defaultBranch])} session={data.session} accountId={playgroundOwner} getToken={playgroundToken}/>}
       <PipelinesLegacy data={data} />
     </>
   );
 }
-function Investigation({ data }: { data: SingleSessionResponse }) {
+export function Investigation({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;
   const i = s?.investigation;
-  return (
-    <>
-      <PageTitle
-        title="Investigation"
-        description="Structured hypotheses distinguish evidence-supported explanations from symptoms and uncertainty."
-        actions={
-          i ? (
-            <Link
-              className="text-sm text-primary hover:underline"
-              to={`/dev/runs/${i.run_id}`}
-            >
-              Open run replay
-            </Link>
-          ) : null
-        }
-      />
-      <div className="grid gap-4 p-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
-        <Panel title="Diagnosis" icon={FileSearch}>
-          {i ? (
-            <>
-              <Badge variant="outline">{label(i.status)}</Badge>
-              <p className="mt-3 leading-7 text-muted-foreground">
-                {i.summary}
-              </p>
-              <div className="mt-5 space-y-3">
-                {i.hypotheses.map((h) => (
-                  <article
-                    key={h.id}
-                    className="rounded-lg border border-border p-3"
-                  >
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <p className="font-medium">{h.title}</p>
-                      <Badge variant="secondary">{h.status}</Badge>
-                    </div>
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      {h.explanation}
-                    </p>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      Evidence:{" "}
-                      {h.evidence_ids.length
-                        ? h.evidence_ids.join(", ")
-                        : "none"}
-                    </p>
-                  </article>
-                ))}
-              </div>
-            </>
-          ) : (
-            <Empty>No diagnosis has been persisted yet.</Empty>
-          )}
-        </Panel>
-        <div className="space-y-4">
-          <Panel title="Evidence" icon={BookOpen}>
-            {s?.evidence?.length ? (
-              <p className="text-sm text-muted-foreground">
-                {s.evidence.length} retained evidence item
-                {s.evidence.length === 1 ? "" : "s"} supports this run.
-              </p>
-            ) : (
-              <Empty>No evidence retained.</Empty>
-            )}
+  const base = `/session/${data.session.slugId}`;
+  const [selectedHypothesis, setSelectedHypothesis] = useState<string | null>(null);
+  const selected = i?.hypotheses.find((h) => h.id === selectedHypothesis);
+  const retained = s?.evidence ?? [];
+  const shown = selected ? retained.filter((item) => selected.evidence_ids.includes(item.id)) : retained;
+  const missing = selected ? selected.evidence_ids.filter((id) => !retained.some((item) => item.id === id)) : [];
+  return <>
+    <PageTitle title="Investigation" description="Recorded hypotheses, supporting evidence and limitations for the selected repository; not a live CI assertion."
+      actions={i ? <SessionActionLink to={`/dev/runs/${i.run_id}`}>Open run replay</SessionActionLink> : <SessionActionLink to={`${base}/pipelines`}>Open repository pipelines</SessionActionLink>} />
+    <div className="space-y-5 p-4 sm:p-6">
+      {i ? <>
+        <section className="rounded-md border border-border bg-background p-4 sm:p-5">
+          <div className="flex flex-wrap gap-2"><Badge variant="outline">Recorded {label(i.status)}</Badge>{s?.repository?.commit_sha ? <Badge variant="secondary">Revision {shortSha(s.repository.commit_sha)}</Badge> : null}</div>
+          <h2 className="mt-3 text-base font-semibold">Diagnosis summary</h2>
+          <p className="mt-2 max-w-4xl break-words text-sm leading-6">{i.summary}</p>
+          <p className="mt-3 break-all text-xs text-muted-foreground">Run {i.run_id}</p>
+        </section>
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,0.75fr)]">
+          <Panel title="Hypotheses" icon={FileSearch}>
+            {i.hypotheses.length ? <div className="space-y-2">
+              <p className="text-xs leading-5 text-muted-foreground">Filter retained evidence by its exact hypothesis references.</p>
+              {i.hypotheses.map((h) => <article key={h.id} className={cn("rounded-md border bg-background p-4", selected?.id === h.id ? "border-primary" : "border-border")}>
+                <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="min-w-0 break-words font-medium">{h.title}</h3><Badge variant="outline">{h.status}</Badge></div>
+                <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">{h.explanation}</p>
+                <button type="button" aria-pressed={selected?.id === h.id} onClick={() => setSelectedHypothesis(selected?.id === h.id ? null : h.id)} className="mt-3 rounded-md border border-border px-3 py-2 text-sm font-medium text-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">{selected?.id === h.id ? "Show all evidence" : `Filter evidence (${h.evidence_ids.length})`}</button>
+              </article>)}
+            </div> : <Empty>No hypotheses were recorded.</Empty>}
           </Panel>
-          <Panel title="Limitations" icon={AlertTriangle}>
-            {i?.limitations.length ? (
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                {i.limitations.map((x) => (
-                  <li key={x}>• {x}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No limitations were recorded.
-              </p>
-            )}
+          <Panel title="Retained evidence" icon={BookOpen}>
+            <p role="status" className="mb-3 text-sm text-muted-foreground">{shown.length} of {retained.length} retained items {selected ? "linked to selected hypothesis" : "in this snapshot"}</p>
+            {missing.length ? <p className="mb-3 break-words text-xs text-muted-foreground">Some referenced evidence is not retained: {missing.join(", ")}</p> : null}
+            {shown.length ? <div className="rounded-md border border-border bg-background px-4">{shown.map((item) => <EvidenceCard key={item.id} item={item} />)}</div> : <Empty>No matching evidence is retained.</Empty>}
           </Panel>
         </div>
-      </div>
-    </>
-  );
+      </> : <SessionEmptyState title="No diagnosis has been persisted" detail="This workspace can contain indexed source files without a recorded CI failure or diagnosis. Collect actual evidence through the code and safe-repair workspace before evaluating hypotheses." action={<><SessionActionLink to={`${base}/code`} primary>Open code and safe repair</SessionActionLink><SessionActionLink to={`${base}/knowledge`}>Inspect indexed sources</SessionActionLink></>} />}
+      <Panel title="Limitations" icon={AlertTriangle}>
+        {i?.limitations.length ? <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">{i.limitations.map((x, idx) => <li className="break-words" key={`${x}-${idx}`}>{x}</li>)}</ul> : <p className="text-sm text-muted-foreground">{i ? "No limitations were recorded; this does not establish complete evidence." : "No investigation recorded, so limitations have not been assessed."}</p>}
+      </Panel>
+    </div>
+  </>;
 }
-function Knowledge({
+export function Knowledge({
   data,
   slugId,
 }: {
@@ -681,6 +632,8 @@ function Knowledge({
     data: sourceData,
     isPending: sourcesPending,
     error: sourcesError,
+    refetch: refetchSources,
+    isFetching: sourcesFetching,
   } = useQuery({
     queryKey: ["session-rag-sources", slugId],
     queryFn: () => getSessionRagSources(slugId),
@@ -701,6 +654,15 @@ function Knowledge({
     void indexing.start({slugId,ownerId,repoUrl:data.session.repoUrl,branch:data.session.defaultBranch??"main",existing:true});
   };
   const latestRepositoryMap = data.commandCenter?.repository;
+  const [search, setSearch] = useState("");
+  const [sourceKind, setSourceKind] = useState("all");
+  const [order, setOrder] = useState("path");
+  const sourceKinds = [...new Set(sources.map((source) => source.kind ?? "unknown"))].sort();
+  const filtered = sources.filter((source) =>
+    (sourceKind === "all" || source.kind === sourceKind || (sourceKind === "unknown" && !source.kind)) &&
+    source.source.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  ).sort((a,b) => order === "chunks" ? (b.count ?? 0)-(a.count ?? 0) || a.source.localeCompare(b.source) : a.source.localeCompare(b.source));
+  const base = `/session/${slugId}`;
   return (
     <>
       <PageTitle
@@ -720,67 +682,45 @@ function Knowledge({
         }
       />
       {indexing.state.message&&<p role="status" className="mx-6 mt-3 rounded-md border p-3 text-sm">{indexing.state.message}</p>}
-      <div className="grid gap-4 p-6 lg:grid-cols-2">
-        <Panel title="Index and repository map" icon={BookOpen}>
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Last index status</dt>
-              <dd>{data.session.indexStatus ?? "not started"}</dd>
+      <div className="space-y-5 p-4 sm:p-6">
+        <section className="rounded-md border border-border bg-background px-4 sm:px-5">
+          <div className="grid gap-x-6 sm:grid-cols-2 xl:grid-cols-4">
+            <SessionFact name="Last index status" value={data.session.indexStatus ?? "not started"} />
+            <SessionFact name="Indexed repository files" value={sourcesPending ? "Checking…" : sourcesError ? "Unavailable" : repoSources.length} />
+            <SessionFact name="Indexed chunks" value={sourcesPending ? "Checking…" : sourcesError ? "Unavailable" : sources.reduce((total, source) => total+(source.count ?? 0),0)} />
+            <SessionFact name="CI files in last investigation" value={latestRepositoryMap?.ci_files ? latestRepositoryMap.ci_files.length : "Not recorded"} />
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-3 text-xs leading-5 text-muted-foreground">
+            <span>Indexed {data.session.indexedAt ? formatHistoricalTimestamp(data.session.indexedAt) : "time unavailable"} · Index revision not verified · Remote freshness not verified</span>
+            <SessionActionLink to={`${base}/pipelines`}>Open repository pipelines</SessionActionLink>
+          </div>
+          {data.session.indexTruncated ? <p className="border-t border-border py-3 text-sm text-muted-foreground">Only a bounded subset of repository content was retained.</p> : null}
+          {data.session.indexError ? <div role="alert" className="border-t border-border py-3 text-sm leading-6 text-amber-700 dark:text-amber-300">{data.session.indexError}</div> : null}
+        </section>
+        <Panel title="Indexed sources" icon={FileCode2}>
+          {sourcesError ? <SessionEmptyState title="Indexed sources unavailable" detail="The source list could not be retrieved. Retry this read before relying on index coverage." action={<button type="button" onClick={() => void refetchSources()} disabled={sourcesFetching} className="rounded-md border border-border bg-background px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60">Retry sources</button>} /> : sourcesPending ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading indexed sources…</p> : sources.length ? <section className="rounded-md border border-border bg-background">
+            <div className="grid gap-3 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_10rem_10rem] sm:p-4">
+              <label className="min-w-0 text-xs font-medium">Search indexed paths<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Filter by path…" className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /></label>
+              <label className="min-w-0 text-xs font-medium">Source type<select value={sourceKind} onChange={e=>setSourceKind(e.target.value)} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2.5 text-sm focus-visible:ring-2 focus-visible:ring-ring"><option value="all">All sources</option>{sourceKinds.map(kind => <option key={kind} value={kind}>{kind}</option>)}</select></label>
+              <label className="min-w-0 text-xs font-medium">Sort by<select value={order} onChange={e=>setOrder(e.target.value)} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2.5 text-sm focus-visible:ring-2 focus-visible:ring-ring"><option value="path">Path (A–Z)</option><option value="chunks">Most chunks</option></select></label>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Indexed source files</dt>
-              <dd>{sourcesPending ? "Checking…" : repoSources.length}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Indexed chunks</dt>
-              <dd>
-                {sources.reduce(
-                  (total, source) => total + (source.count ?? 0),
-                  0,
-                )}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">
-                CI files in last investigation
-              </dt>
-              <dd>{latestRepositoryMap?.ci_files?.length ?? 0}</dd>
-            </div>
-          </dl>
-          {data.session.indexError ? (
-            <p className="mt-4 rounded-lg border border-amber-300/30 bg-amber-300/5 p-3 text-sm leading-6 text-amber-900 dark:text-amber-100">
-              {data.session.indexError}
-            </p>
-          ) : null}
-        </Panel>
-        <Panel title="Retrieved sources" icon={FileCode2}>
-          {sourcesError ? (
-            <Empty>
-              Unable to retrieve indexed sources. The server response above
-              contains the actionable reason.
-            </Empty>
-          ) : sources.length ? (
-            <div className="max-h-[28rem] space-y-2 overflow-auto">
-              {sources.map((source) => (
-                <div
-                  key={`${source.kind}:${source.source}`}
-                  className="rounded-lg border border-border bg-background p-3 text-sm"
-                >
-                  <p className="truncate font-mono text-xs">{source.source}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {source.count ?? 0} chunk{source.count === 1 ? "" : "s"} ·{" "}
-                    {source.kind}
-                  </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2"><p role="status" className="text-xs text-muted-foreground">{filtered.length} of {sources.length} indexed sources</p><SessionActionLink to={`${base}/code`}>Browse code workspace</SessionActionLink></div>
+            {filtered.length ? <ul className="max-h-[36rem] divide-y divide-border overflow-y-auto">{filtered.map((source, idx) => <li key={`${source.kind}:${source.source}:${idx}`} className="px-4 py-3">
+              <details className="group">
+                <summary className="cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 align-middle">
+                    <code className="min-w-0 break-all text-xs text-foreground">{source.source}</code>
+                    <Badge variant="outline">{source.count ?? 0} chunk{source.count === 1 ? "" : "s"}</Badge><span className="text-xs text-muted-foreground">{source.kind ?? "Unknown kind"}</span>
+                  </span>
+                </summary>
+                <div className="mt-3 space-y-2 pl-3 text-sm">
+                  {source.excerpt ? <pre className="whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{source.excerpt}</pre> : <p className="text-muted-foreground">The index lists this path and chunk count. No excerpt was returned.</p>}
+                  {source.evidenceId ? <p className="break-all text-xs text-muted-foreground">Evidence ID: {source.evidenceId}</p> : null}
+                  {source.kind === "repo" ? (data.commandCenter?.ci || data.commandCenter?.deliveryPlan ? <SessionActionLink to={`${base}/code`}>Open code workspace (active evidence)</SessionActionLink> : <SessionActionLink to={`${base}/code?path=${encodeURIComponent(source.source)}`}>Inspect repository code</SessionActionLink>) : null}
                 </div>
-              ))}
-            </div>
-          ) : (
-            <Empty>
-              {sourcesPending
-                ? "Loading indexed sources…"
-                : "No repository chunks are stored yet. Reindex will show a precise failure reason if Atlas or GitHub access is unavailable."}
-            </Empty>
-          )}
+              </details>
+            </li>)}</ul> : <div className="p-4"><SessionEmptyState title="No sources match the filter" detail="Try another path or clear the filters." action={<button type="button" className="rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted" onClick={() => { setSearch(""); setSourceKind("all"); }}>Clear filters</button>} /></div>}
+          </section> : <SessionEmptyState title="No indexed sources returned" detail="No repository chunks are stored or returned for this session. Reindex to request a lexical index; any failure is reported above." />}
         </Panel>
       </div>
     </>
@@ -883,9 +823,10 @@ function ReadOnlyCodeLegacy({ data }: { data: SingleSessionResponse }) {
     </>
   );
 }
-function Changes({ data }: { data: SingleSessionResponse }) {
+export function Changes({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;
   const p = s?.deliveryPlan;
+  const base = `/session/${data.session.slugId}`;
   const impact = useMutation({
     mutationFn: () => {
       if (!p?.id) throw new Error("No exact delivery plan is available.");
@@ -942,28 +883,35 @@ function Changes({ data }: { data: SingleSessionResponse }) {
       <PageTitle
         title="Changes"
         description="Every remediation remains a reviewable proposal until its exact plan is approved."
+        actions={<SessionActionLink to={`${base}/code`}>Open code and safe repair</SessionActionLink>}
       />
-      <div className="grid gap-4 p-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
+      <div className="grid gap-5 p-4 sm:p-6 xl:grid-cols-[minmax(0,1fr)_23rem]">
         <Panel title="Delivery plan" icon={GitPullRequest}>
           {p ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium">{p.title}</p>
+                <h2 className="min-w-0 break-words text-base font-semibold">{p.title}</h2>
                 <Badge variant="outline">{p.risk_level} risk</Badge>
               </div>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 {p.rationale}
               </p>
+              <dl className="my-4 grid gap-x-4 rounded-md border border-border bg-background px-4 sm:grid-cols-3">
+                <SessionFact name="Base branch" value={p.base_branch} />
+                <SessionFact name="Proposal base revision" value={shortSha(p.base_sha)} mono />
+                <SessionFact name="Proposed files" value={p.files.length} />
+              </dl>
+              <p className="text-xs leading-5 text-muted-foreground">Recorded proposal only. Active approval and remote revision must be checked before any approved action.</p>
               <div className="mt-4 space-y-3">
                 {p.files.map((f) => (
                   <article
                     key={f.path}
                     className="rounded-lg border border-border p-3"
                   >
-                    <p className="font-mono text-sm">{f.path}</p>
-                    <pre className="mt-2 max-h-64 overflow-auto rounded bg-muted p-3 text-xs">
-                      {f.unified_diff}
-                    </pre>
+                    <details>
+                      <summary className="cursor-pointer break-all rounded-sm font-mono text-sm focus-visible:ring-2 focus-visible:ring-ring">{f.path} <span className="font-sans text-xs text-muted-foreground">· {label(f.change_type)}</span></summary>
+                      <pre className="mt-2 max-h-64 overflow-auto rounded bg-muted p-3 text-xs">{f.unified_diff}</pre>
+                    </details>
                   </article>
                 ))}
               </div>
@@ -1123,10 +1071,7 @@ function Changes({ data }: { data: SingleSessionResponse }) {
               </section>
             </>
           ) : (
-            <Empty>
-              No candidate change exists. An investigation may recommend a
-              remediation without creating an executable patch.
-            </Empty>
+            <SessionEmptyState title="No candidate change exists" detail="An investigation can recommend a remediation without creating an executable patch. Open the repository’s actual pipeline or use the code and safe-repair workspace to prepare a reviewable proposal." action={<><SessionActionLink to={`${base}/code`} primary>Open code and safe repair</SessionActionLink><SessionActionLink to={`${base}/pipelines`}>Review pipeline</SessionActionLink></>} />
           )}
         </Panel>
         <Panel title="Approval state" icon={ShieldCheck}>
@@ -1136,15 +1081,14 @@ function Changes({ data }: { data: SingleSessionResponse }) {
                 <div key={a.id} className="rounded-lg border border-border p-3">
                   <p className="font-medium">{a.summary}</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {a.status ?? "pending"} · {a.riskLevel ?? a.risk}
+                    Recorded status: {a.status ?? "unavailable"} · {a.riskLevel ?? a.risk}
                   </p>
                 </div>
               ))}
             </div>
           ) : (
             <Empty>
-              No approval record. A read-only CI investigation cannot authorize
-              a mutation.
+              No approval record in this snapshot. A read-only CI investigation cannot authorize a mutation.
             </Empty>
           )}
         </Panel>
@@ -1152,13 +1096,18 @@ function Changes({ data }: { data: SingleSessionResponse }) {
     </>
   );
 }
-function History({ data }: { data: SingleSessionResponse }) {
+export function History({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;
+  const base = `/session/${data.session.slugId}`;
+  const [kind, setKind] = useState("all");
+  const [runSearch, setRunSearch] = useState("");
   const history = useQuery({
     queryKey: ["session-run-history", data.session.slugId],
     queryFn: () => getSessionRunHistory(data.session.slugId),
     retry: false,
   });
+  const runs = history.data?.runs ?? [];
+  const filtered = runs.filter(run => (kind === "all" || run.kind === kind) && [run.title, run.run_id, String(run.ci_run_id ?? ""), run.status].some(value => value.toLowerCase().includes(runSearch.trim().toLowerCase())));
   return (
     <>
       <PageTitle
@@ -1176,14 +1125,14 @@ function History({ data }: { data: SingleSessionResponse }) {
           </button>
         }
       />
-      <div className="grid gap-4 p-6 lg:grid-cols-2">
+      <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-2">
         <Panel title="Replayable runs" icon={Clock3} className="lg:col-span-2">
           {history.isPending ? (
             <p className="text-sm text-muted-foreground">
               Loading historical runs…
             </p>
           ) : history.isError ? (
-            <Empty>
+            <div role="alert" className="rounded-md border border-border bg-background p-4 text-sm text-muted-foreground">
               <p>Historical runs could not be loaded. Your current session data is still available.</p>
               <button
                 type="button"
@@ -1192,17 +1141,23 @@ function History({ data }: { data: SingleSessionResponse }) {
               >
                 <RefreshCw className="size-3.5" /> Retry history
               </button>
-            </Empty>
-          ) : history.data?.runs.length ? (
-            <ol className="divide-y divide-border rounded-lg border border-border">
-              {history.data.runs.map((run) => (
+            </div>
+          ) : runs.length ? (
+            <div className="rounded-md border border-border bg-background">
+              <div className="grid gap-3 border-b border-border p-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                <label className="text-xs font-medium">Search recorded runs<input type="search" value={runSearch} onChange={e=>setRunSearch(e.target.value)} placeholder="Search title, ID or status…" className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2.5 text-sm focus-visible:ring-2 focus-visible:ring-ring" /></label>
+                <label className="text-xs font-medium">Run type<select value={kind} onChange={e=>setKind(e.target.value)} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2.5 text-sm focus-visible:ring-2 focus-visible:ring-ring"><option value="all">All runs</option><option value="ci">CI</option><option value="delivery">Delivery</option><option value="investigation">Investigation</option></select></label>
+              </div>
+              <p role="status" className="border-b border-border px-3 py-2 text-xs text-muted-foreground">{filtered.length} of {runs.length} returned runs · up to {history.data?.limit ?? "the API limit"}</p>
+              {filtered.length ? <ol className="divide-y divide-border">
+              {filtered.map((run) => (
                 <li
                   key={run.run_id}
                   className="flex flex-wrap items-center justify-between gap-3 p-3"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium">
+                      <p className="break-words text-sm font-medium">
                         {run.title}
                       </p>
                       <Badge variant="outline">{label(run.kind)}</Badge>
@@ -1219,7 +1174,7 @@ function History({ data }: { data: SingleSessionResponse }) {
                         {label(run.status)}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 break-words text-xs text-muted-foreground">
                       {formatHistoricalTimestamp(run.created_at)}
                       {` · ${run.evidence_count} evidence item${run.evidence_count === 1 ? "" : "s"}`}
                       {run.ci_run_id ? ` · CI run #${run.ci_run_id}` : ""}
@@ -1234,11 +1189,10 @@ function History({ data }: { data: SingleSessionResponse }) {
                   </Link>
                 </li>
               ))}
-            </ol>
+            </ol> : <p className="px-4 py-5 text-sm text-muted-foreground">No runs match the selected filters.</p>}
+            </div>
           ) : (
-            <Empty>
-              No replayable runs have been persisted for this session yet.
-            </Empty>
+            <SessionEmptyState title="No replayable runs have been persisted" detail="Indexing a repository does not create an investigation or a delivery record. A stored run appears here once the session has recorded one." action={<><SessionActionLink to={`${base}/pipelines`} primary>Inspect repository pipelines</SessionActionLink><SessionActionLink to={`${base}/assistant`}>Open investigation assistant</SessionActionLink></>} />
           )}
         </Panel>
         <Panel title="Run timeline" icon={Clock3}>
@@ -1246,9 +1200,9 @@ function History({ data }: { data: SingleSessionResponse }) {
             <ol className="space-y-3 border-l border-border pl-4">
               {s.timeline.map((t) => (
                 <li key={t.id}>
-                  <p className="text-sm font-medium">{t.label ?? t.name}</p>
+                  <p className="break-words text-sm font-medium">{t.label ?? t.name}{t.status ? <Badge variant="outline" className="ml-2">{label(t.status)}</Badge> : null}</p>
                   {t.detail ? (
-                    <p className="text-xs text-muted-foreground">{t.detail}</p>
+                    <p className="break-words text-xs text-muted-foreground">{t.detail}</p>
                   ) : null}
                 </li>
               ))}
@@ -1354,15 +1308,15 @@ function SessionPage() {
         ) : section === "pipelines" ? (
           <Pipelines {...props} />
         ) : section === "investigation" ? (
-          <Investigation {...props} />
+          <Investigation key={data.session.slugId} {...props} />
         ) : section === "knowledge" ? (
-          <Knowledge {...props} slugId={data.session.slugId} />
+          <Knowledge key={data.session.slugId} {...props} slugId={data.session.slugId} />
         ) : section === "code" ? (
           <Code {...props} />
         ) : section === "changes" ? (
-          <Changes {...props} />
+          <Changes key={data.session.slugId} {...props} />
         ) : (
-          <History {...props} />
+          <History key={data.session.slugId} {...props} />
         )}
       </div>
     </main>
@@ -1387,6 +1341,7 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
   // mode an effect may be replayed; without this guard that can submit two
   // identical SSE repairs and make the second request correctly receive 409.
   const handledCiProposalNavigation = useRef<string | null>(null);
+  const handledSourceLink = useRef<string | null>(null);
   const ci = data.commandCenter?.ci;
   const deliveryPlan = data.commandCenter?.deliveryPlan;
   // A repair can only use excerpts from the currently selected Actions run.
@@ -1465,9 +1420,17 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
     // General code browsing can open the first source. A CI investigation may
     // not: it must wait for a concrete evidence-backed path rather than show
     // an arbitrary OpenAPI or metadata file as though it caused the failure.
-    if (!ci && !selectedPath && tree?.files.length)
-      setSelectedPath(tree.files[0].path);
-  }, [ci, selectedPath, tree?.files]);
+    if (ci || deliveryPlan || !tree?.files.length) return;
+    const requested = new URLSearchParams(location.search).get("path");
+    if (requested && handledSourceLink.current !== location.key) {
+      handledSourceLink.current = location.key;
+      const exact = tree.files.find(item => item.path === requested);
+      if (exact) {setSelectedPath(exact.path);return;}
+      setSelectedPath(null);
+      return;
+    }
+    if (!selectedPath && !requested) setSelectedPath(tree.files[0].path);
+  }, [ci, deliveryPlan, selectedPath, tree?.files, location.search, location.key]);
   useEffect(() => {
     if (!ci || !tree?.files.length || focusedCiRun === ci.run_id) return;
     const relevant = (ci.relevant_paths ?? []).find((path) =>
@@ -1792,6 +1755,8 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
     startCiRepair,
   ]);
   const files = tree?.files ?? [];
+  const requestedPath = new URLSearchParams(location.search).get("path");
+  const requestedPathUnavailable = !ci && !deliveryPlan && Boolean(requestedPath) && Boolean(tree) && !files.some(item => item.path === requestedPath);
   const changed = Boolean(file && draft !== file.content);
   const retryWorkspace = () => {
     void queryClient.invalidateQueries({
@@ -1801,16 +1766,22 @@ function ReadOnlyCode({ data }: { data: SingleSessionResponse }) {
       queryKey: ["session-dependency-graph", slugId],
     });
   };
+  if (treePending) return <div className="mx-3 my-5 space-y-3 rounded-lg border border-border bg-card p-5 sm:mx-6" role="status" aria-busy="true">
+    <h2 className="text-base font-semibold">Preparing repository workspace</h2>
+    <p className="text-sm text-muted-foreground">Checking the selected repository checkout and loading its source files. No changes are being made.</p>
+    <div className="grid gap-3 sm:grid-cols-[12rem_minmax(0,1fr)]" aria-hidden="true"><div className="space-y-2 rounded-md border border-border p-3">{[1,2,3,4].map(i=><div key={i} className="h-3 rounded bg-muted motion-safe:animate-pulse"/>)}</div><div className="h-28 rounded-md border border-border bg-muted/30 motion-safe:animate-pulse"/></div>
+  </div>;
   if (!treePending && !treeError)
     return (
-      <div className="px-6 py-5">
+      <div className="min-w-0 px-3 py-5 sm:px-6">
+        {requestedPathUnavailable && <p role="status" className="mb-3 rounded-md border border-border p-3 text-sm">The requested indexed path is unavailable in this code snapshot. Select an available file to continue.</p>}
         <IDEWorkspace
           data={data}
           files={files}
           selectedPath={selectedPath}
           onSelectPath={setSelectedPath}
           file={file}
-          filePending={filePending}
+          filePending={Boolean(selectedPath) && filePending}
           fileError={fileError}
           draft={draft}
           onDraftChange={setDraft}

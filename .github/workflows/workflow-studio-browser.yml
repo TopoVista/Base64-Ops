@@ -10,6 +10,7 @@ on:
       - "client/src/layouts/**"
       - "client/src/components/sidebar/**"
       - "client/scripts/check-private-entry-browser.mjs"
+      - "client/scripts/check-session-workspace-browser.mjs"
       - "client/scripts/check-dependency-plan-browser.mjs"
       - "client/src/pages/incidents/**"
       - "client/src/pages/session/index.tsx"
@@ -90,6 +91,7 @@ jobs:
           done
           if [ "$ready" != true ]; then echo "Private entry preview did not become ready"; curl --noproxy '*' --fail --show-error --max-time 2 http://127.0.0.1:4175/ || true; exit 1; fi
           node scripts/check-private-entry-browser.mjs
+          SESSION_QA_ORIGIN=http://127.0.0.1:4175 node scripts/check-session-workspace-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

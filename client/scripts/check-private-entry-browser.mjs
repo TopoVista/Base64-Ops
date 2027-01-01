@@ -51,6 +51,16 @@ try{
    await page.getByRole("heading",{name:"Make the dependency visible."}).waitFor({state:"visible"});
    assert.equal(await page.getByRole("navigation",{name:"Public workflow tools"}).count(),0);
    assert.equal(await page.getByRole("link",{name:"Local simulator",exact:true}).count(),0);
+   await page.getByText("No source loaded",{exact:true}).waitFor();
+   assert.equal(await page.getByRole("button",{name:"Preview dependency",exact:true}).count(),0);
+   assert.equal(await page.getByRole("region",{name:"Repository workspace"}).getByRole("link",{name:"Open repositories"}).getAttribute("href"),"/new");
+   await page.getByText("Optional example",{exact:true}).click();
+   await page.getByRole("button",{name:"Load fixture",exact:true}).click();
+   await page.getByText("Synthetic check workflow",{exact:true}).waitFor();
+   await page.getByRole("button",{name:"Clear source",exact:true}).click();
+   await page.getByText("No source loaded",{exact:true}).waitFor();
+   assert.equal(await page.getByRole("button",{name:"Preview dependency",exact:true}).count(),0);
+
    if(width===1440){
     await page.getByRole("button",{name:"Sign out",exact:true}).click();
     await page.waitForURL(url=>url.pathname==="/sign-in");

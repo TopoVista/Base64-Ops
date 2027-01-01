@@ -60,8 +60,8 @@ const ChatSessions = () => {
 
   return (
     <SidebarGroup>
-      <SidebarGroupLabel className="px-2 text-sm text-muted-foreground">
-        Sessions
+      <SidebarGroupLabel className="px-2 text-sm text-sidebar-foreground/70">
+        Saved repositories
       </SidebarGroupLabel>
       <SidebarGroupContent>
         {!isLoaded || !isTokenReady || isPending ? (
@@ -80,7 +80,7 @@ const ChatSessions = () => {
             </div>
         ) : sessions.length === 0 ? (
             <div className="px-3 py-6 text-sm text-sidebar-foreground/60">
-                No session yet</div>
+                No repository session yet</div>
         ):(
             <>
             {isError && (
@@ -90,7 +90,7 @@ const ChatSessions = () => {
             )}
             <SidebarMenu className="gap-1">
                 {sessions.map((session) => {
-                    const isActive =  pathname.startsWith(`/session/${session.slugId}`)
+                    const isActive =  (pathname === `/session/${session.slugId}` || pathname.startsWith(`/session/${session.slugId}/`))
                     return (
                     <SidebarMenuItem key={session._id}>
                         <SidebarMenuButton asChild

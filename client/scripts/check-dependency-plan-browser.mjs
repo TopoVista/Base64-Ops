@@ -158,6 +158,10 @@ try {
    // Real source graph is local-only; actual graph edit, diff and import workflow.
    await publicNav.getByRole("link",{name:"Source graph",exact:true}).click();
    await page.getByRole("heading",{name:"Make the dependency visible."}).waitFor();
+   await page.getByText("No source loaded",{exact:true}).waitFor();
+   assert.equal(await page.getByRole("button",{name:"Preview dependency",exact:true}).count(),0);
+   await page.getByText("Optional example",{exact:true}).click();
+   await page.getByRole("button",{name:"Load fixture",exact:true}).click();
    const sourceConsent=page.getByRole("checkbox",{name:"Public or authorized redacted workflow only"});
    const sourceInput=page.locator('input[type="file"]');
    const sourceHelp=page.locator("#sg-import-help");

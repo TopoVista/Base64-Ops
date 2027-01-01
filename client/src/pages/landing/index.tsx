@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import logo from "@/assets/logo.png";
+import { BrandMark } from "@/components/brand-mark";
 
 const previewSteps = [
   {
@@ -38,8 +38,8 @@ const previewSteps = [
 function Brand() {
   return (
     <Link to="/" className="landing-brand" aria-label="Base64 Ops home">
-      <img src={logo} alt="" aria-hidden="true" />
-      <span>Base64 <em>Ops</em></span>
+      <BrandMark className="size-[26px] shrink-0 text-primary" />
+      <span>Base64 Ops</span>
     </Link>
   );
 }
@@ -52,7 +52,7 @@ function RepairPreview() {
     <section className="repair-preview" aria-label="Base64 Ops repair workflow preview">
       <div className="preview-topbar">
         <span className="window-dots" aria-hidden="true"><i /><i /><i /></span>
-        <span className="preview-product"><img src={logo} alt="" /> Base64 Ops</span>
+        <span className="preview-product"><BrandMark className="size-4 shrink-0" /> Base64 Ops</span>
         <span className="preview-repo"><GitBranch size={13} /> acme/web-platform <b>main</b></span>
       </div>
       <div className="preview-main">

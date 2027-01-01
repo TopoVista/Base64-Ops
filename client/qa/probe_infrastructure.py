@@ -46,6 +46,11 @@ with sync_playwright() as pw:
         f=d["body"]["files"][0]
         assert all(x in text for x in (d["head"]["repository"],d["head"]["headSha"],f["sha256"],f["blobSha"],"Runtime state is unknown"))
         assert all(e["prerequisite"] in text and "line "+str(e["line"]) in text for e in f["dependencies"])
+        if f["dependencies"]:
+            edge=f["dependencies"][0]
+            panel.get_by_title(edge["consumer"],exact=True).click()
+            assert edge["prerequisite"] in panel.get_by_role("complementary",name="Selected service details").inner_text()
+
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         page.screenshot(path="Infra-"+mode+".png",full_page=True)
         print("PASS",width,height,d["head"]["repository"],"scope, citations, file identity, no overflow")
