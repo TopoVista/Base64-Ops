@@ -1,4 +1,4 @@
-import {Link,useLocation} from "react-router-dom";
+import {Link,useLocation,useOutletContext} from "react-router-dom";
 import {Workflow} from "lucide-react";
 import {postAuthRedirectQuery} from "@/lib/auth-redirect";
 import "./public-navigation.css";
@@ -17,6 +17,8 @@ const workspaceLinks=[
 
 export function PublicNavigation(){
   const location=useLocation();
+  const context=useOutletContext<{privateWorkspace?:boolean}|undefined>();
+  if(context?.privateWorkspace)return null;
   const current=(to:string)=>to==="/#local-simulator"
     ?location.pathname==="/"&&location.hash==="#local-simulator"?"location":undefined
     :location.pathname===to?"page":undefined;

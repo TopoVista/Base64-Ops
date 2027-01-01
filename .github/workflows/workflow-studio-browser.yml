@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - "client/src/pages/workflow-studio/**"
+      - "client/src/routes/**"
+      - "client/src/main.tsx"
+      - "client/src/lib/auth-redirect.ts"
+      - "client/src/layouts/**"
+      - "client/src/components/sidebar/**"
+      - "client/scripts/check-private-entry-browser.mjs"
       - "client/scripts/check-dependency-plan-browser.mjs"
       - "client/src/pages/incidents/**"
       - "client/src/pages/session/index.tsx"
@@ -25,7 +31,7 @@ jobs:
   browser:
     name: Local Chromium interaction and screenshots
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     defaults:
       run:
         working-directory: client
@@ -49,7 +55,8 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/base64-playwright/node_modules/playwright/index.mjs
           BROWSER_QA_ARTIFACTS: ${{ runner.temp }}/base64-browser-qa
         run: |
-          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/base64-preview.log" 2>&1 &
+          npx vite build --config qa/vite.retired-studio.config.ts --outDir "$RUNNER_TEMP/base64-retired-studio"
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort --outDir "$RUNNER_TEMP/base64-retired-studio" > "$RUNNER_TEMP/base64-preview.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
@@ -58,6 +65,16 @@ jobs:
           done
           curl --fail --silent --max-time 2 http://127.0.0.1:4173/ >/dev/null
           node scripts/check-dependency-plan-browser.mjs
+          kill "$server_pid" 2>/dev/null || true
+          npx vite build --config qa/vite.private-entry.config.ts --outDir "$RUNNER_TEMP/base64-private-entry"
+          npm run preview -- --host 127.0.0.1 --port 4175 --strictPort --outDir "$RUNNER_TEMP/base64-private-entry" > "$RUNNER_TEMP/base64-private-entry.log" 2>&1 &
+          server_pid=$!
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:4175/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent --max-time 2 http://127.0.0.1:4175/ >/dev/null
+          node scripts/check-private-entry-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -3,7 +3,7 @@ import { isAuthRoute } from "./route";
 import { useAuth } from "@clerk/clerk-react";
 import Logo from "@/components/logo";
 import { Spinner } from "@/components/ui/spinner";
-import { getPostAuthRedirect } from "@/lib/auth-redirect";
+import { getPostAuthRedirect, postAuthRedirectQuery } from "@/lib/auth-redirect";
 
 type RouteGuardProps = {
   requireAuth: boolean;
@@ -11,7 +11,7 @@ type RouteGuardProps = {
 
 const RouteGuard = ({ requireAuth }: RouteGuardProps) => {
   const location = useLocation();
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId, sessionId } = useAuth();
   const _isAuthRoute = isAuthRoute(location.pathname);
 
   // Show loading spinner on protected routes while Clerk initialises
@@ -25,14 +25,16 @@ const RouteGuard = ({ requireAuth }: RouteGuardProps) => {
   }
 
   if (requireAuth && !isSignedIn) {
-    return <Navigate to="/" replace state={{ from: location }} />;
+    const destination = getPostAuthRedirect({ search: "", state: { from: location } });
+    return <Navigate to={"/sign-in" + postAuthRedirectQuery(destination)} replace />;
+
   }
 
   if (!requireAuth && isSignedIn) {
     return <Navigate to={getPostAuthRedirect(location)} replace />;
   }
 
-  return <Outlet />;
+  return <Outlet key={requireAuth ? JSON.stringify([userId,sessionId]) : "auth"} />;
 };
 
 export default RouteGuard;

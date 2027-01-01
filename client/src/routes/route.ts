@@ -5,15 +5,12 @@ import { createElement, lazy } from "react";
 // route on demand so one surface does not force its tooling into another.
 const SignInPage = lazy(() => import("@/pages/auth/sign-in"));
 const SignUpPage = lazy(() => import("@/pages/auth/sign-up"));
-const WorkflowStudio = lazy(() => import("@/pages/workflow-studio"));
 const SourceGraph = lazy(() => import("@/pages/workflow-studio/source-graph-page"));
 const SourceCompare = lazy(() => import("@/pages/workflow-studio/source-compare-page"));
 const CiReview = lazy(() => import("@/pages/ci-review"));
 const CapacityPlanner = lazy(() => import("@/pages/capacity-planner"));
-const LandingPage = lazy(() => import("@/pages/landing"));
 const ReleaseDesk = lazy(() => import("@/pages/release-desk"));
 const HomePage = lazy(() => import("@/pages/home"));
-const DemoPage = lazy(() => import("@/pages/demo"));
 const GuidePage = lazy(() => import("@/pages/guide"));
 const BillingPage = lazy(() => import("@/pages/billing"));
 const SessionPage = lazy(() => import("@/pages/session"));
@@ -30,7 +27,12 @@ export const AUTH_ROUTES = {
 };
 
 export const PROTECTED_ROUTES = {
+  ROOT: "/",
   NEW: "/new",
+  CI_REVIEW: "/ci-review",
+  SOURCE_GRAPH: "/source-graph",
+  SOURCE_COMPARE: "/source-graph/compare",
+  GUIDE: "/guide",
   PLANNER: "/planner",
   RELEASE_DESK: "/release-desk",
   SINGLE_SESSION: "/session/:slugid",
@@ -40,6 +42,8 @@ export const PROTECTED_ROUTES = {
   INCIDENT_DETAIL: "/incidents/:incidentId",
   BILLING: "/billing",
 };
+
+const WorkspaceRedirect = () => createElement(Navigate, { replace: true, to: PROTECTED_ROUTES.NEW });
 
 const SessionRedirect = () => {
   const { slugid } = useParams();
@@ -68,6 +72,14 @@ export const authRouthsPaths = [
 ];
 
 export const protectedRoutesPaths = [
+  { path: PROTECTED_ROUTES.ROOT, element: WorkspaceRedirect },
+  // Retire the public fictional entry and old demos without deleting their code.
+  { path: PUBLIC_ROUTES.LEGACY, element: WorkspaceRedirect },
+  { path: PUBLIC_ROUTES.DEMO, element: WorkspaceRedirect },
+  { path: PROTECTED_ROUTES.CI_REVIEW, element: CiReview },
+  { path: PROTECTED_ROUTES.SOURCE_GRAPH, element: SourceGraph },
+  { path: PROTECTED_ROUTES.SOURCE_COMPARE, element: SourceCompare },
+  { path: PROTECTED_ROUTES.GUIDE, element: GuidePage },
   { path: PROTECTED_ROUTES.PLANNER, element: CapacityPlanner },
   { path: PROTECTED_ROUTES.RELEASE_DESK, element: ReleaseDesk },
   {
@@ -97,29 +109,5 @@ export const protectedRoutesPaths = [
   {
     path: PROTECTED_ROUTES.BILLING,
     element: BillingPage,
-  },
-];
-
-// The fixture is static, mutation-disabled, and intentionally has no API data.
-// Keeping it public makes the safety/demo story inspectable without credentials.
-export const publicRoutesPaths = [
-  {
-    path: PUBLIC_ROUTES.LANDING,
-    element: WorkflowStudio,
-  },
-  { path: PUBLIC_ROUTES.CI_REVIEW, element: CiReview },
-  { path: PUBLIC_ROUTES.SOURCE_GRAPH, element: SourceGraph },
-  { path: PUBLIC_ROUTES.SOURCE_COMPARE, element: SourceCompare },
-  {
-    path: PUBLIC_ROUTES.LEGACY,
-    element: LandingPage,
-  },
-  {
-    path: PUBLIC_ROUTES.DEMO,
-    element: DemoPage,
-  },
-  {
-    path: PUBLIC_ROUTES.GUIDE,
-    element: GuidePage,
   },
 ];

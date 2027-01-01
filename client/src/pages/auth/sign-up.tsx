@@ -14,7 +14,7 @@ const SignUpPage = () => {
           <SignUp
             routing="hash"
             signInUrl={`/sign-in${postAuthRedirectQuery(postAuthRedirect)}`}
-            fallbackRedirectUrl={postAuthRedirect}
+            forceRedirectUrl={postAuthRedirect}
             appearance={{
               elements: {
                 card: "shadow-none border border-border rounded-xl",
@@ -32,10 +32,10 @@ const SignUpPage = () => {
         <div className="absolute inset-0 opacity-50 [background-image:radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.16),transparent_30%),radial-gradient(circle_at_80%_10%,rgba(255,255,255,0.12),transparent_22%),radial-gradient(circle_at_50%_80%,rgba(255,255,255,0.08),transparent_28%)]" />
         <div className="relative flex h-full flex-col justify-end p-10 text-white">
           <p className="max-w-md text-3xl font-semibold leading-tight">
-            Build with an agent that edits code, shows diffs.
+            A private workspace for repository CI investigation.
           </p>
           <p className="mt-4 max-w-md text-sm text-white/70">
-            GitHub connects the repo.
+            Connect only repositories you are authorized to investigate. Review changes before approval.
           </p>
         </div>
       </div>

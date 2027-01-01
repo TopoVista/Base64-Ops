@@ -2,7 +2,7 @@ import Logo from "@/components/logo";
 import { ModeToggle } from "@/components/mode-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PROTECTED_ROUTES, PUBLIC_ROUTES } from "@/routes/route";
+import { PROTECTED_ROUTES } from "@/routes/route";
 import {
   ArrowRight,
   BookOpen,
@@ -140,7 +140,7 @@ export default function GuidePage() {
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg"><Link to={PROTECTED_ROUTES.NEW}>Start an operation <ArrowRight /></Link></Button>
-            <Button asChild variant="outline" size="lg"><Link to={PUBLIC_ROUTES.DEMO}>View the safe CI demo <ChevronRight /></Link></Button>
+            <Button asChild variant="outline" size="lg"><Link to={PROTECTED_ROUTES.INCIDENTS}>Open the recovery desk <ChevronRight /></Link></Button>
           </div>
         </div>
       </section>

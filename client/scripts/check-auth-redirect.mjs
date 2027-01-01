@@ -29,10 +29,13 @@ try {
       input: { state: null, search: "?redirect=%2Fsession%2Frepo%2Fhistory" },
       expected: "/session/repo/history",
     },
-    ...["/new", "/planner", "/incidents"].map(path => ({
+    ...["/new", "/planner", "/incidents", "/incidents/incident-123", "/release-desk", "/billing", "/ci-review", "/source-graph", "/source-graph/compare", "/guide"].map(path => ({
       name: "preserves exact workspace start route " + path,
       input: { state: null, search: "?redirect=" + encodeURIComponent(path) },
       expected:path,
+    })),
+    ...["/", "/demo", "/legacy", "/sign-in", "/session/../../sign-in", "/session/%2e%2e/sign-in", "/session/%2f%2fevil.example", "/source-graph/compare/extra"].map(path=>({
+      name:"rejects unsafe or retired route "+path,input:{state:null,search:"?redirect="+encodeURIComponent(path)},expected:"/new",
     })),
     {
       name: "rejects a non-allowlisted workspace sibling",
@@ -63,6 +66,11 @@ try {
     }
   }
 
+  const { protectedRoutesPaths } = await server.ssrLoadModule("/src/routes/route.ts");
+  const paths = protectedRoutesPaths.map(route => route.path);
+  for(const path of ["/","/new","/legacy","/demo","/ci-review","/source-graph","/source-graph/compare","/guide","/session/:slugid/:section","/release-desk"]) {
+    if(!paths.includes(path)) throw new Error("Protected route missing: "+path);
+  }
   console.log(`Auth redirect safety: ${cases.length} cases passed.`);
 } finally {
   await server.close();
