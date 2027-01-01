@@ -18,7 +18,7 @@ const session=(id)=>({session:{_id:id,userId:"qa-user",slugId:id,title:id===slug
 const runs=[{run_id:"run-a",title:"Build evidence",kind:"ci",status:"failed",evidence_count:2,has_trace:true,ci_run_id:42,has_change_impact:false},{run_id:"run-b",title:"Review evidence",kind:"investigation",status:"complete",evidence_count:1,has_trace:false,has_change_impact:false}];
 try{
  for(const width of [320,768,1440]){
- const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:"block",reducedMotion:"reduce"});const writes=[],external=[],codeReads=[];
+ const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:"block",reducedMotion:"reduce"});const writes=[],external=[],codeReads=[],unhandledCode=[];
  await context.route("**/*",async route=>{
   const req=route.request(),url=new URL(req.url());
   if(url.origin!==origin){external.push(url.origin);return route.abort();}
@@ -29,6 +29,11 @@ try{
   if(url.pathname==="/api/session/qa-source-b")return route.fulfill({status:200,json:session("qa-source-b")});
   if(url.pathname.endsWith("/code/files"))return route.fulfill({status:200,json:{headSha:"a".repeat(40),files:[{path:"docs/runbook.md",bytes:10},{path:"backend/api.py",bytes:16}]}});
   if(url.pathname.endsWith("/code/file")){const path=url.searchParams.get("path");codeReads.push(path);return route.fulfill({status:200,json:{path,headSha:"a".repeat(40),contentHash:"b".repeat(64),content:"fixture read-only file",truncated:false,containsRedactions:false,editable:false}});}
+  if(url.pathname.endsWith("/code/dependency-graph"))return route.fulfill({status:200,json:{headSha:"a".repeat(40),nodes:["docs/runbook.md","backend/api.py"],edges:[],mermaid:"graph TD",truncated:false}});
+  if(url.pathname.endsWith("/code/commits"))return route.fulfill({status:200,json:{headSha:"a".repeat(40),commits:[]}});
+  if(url.pathname.endsWith("/intelligence/graph/status"))return route.fulfill({status:200,json:{available:false,node_count:0,edge_count:0}});
+  if(url.pathname.endsWith("/candidate-verification")||url.pathname.endsWith("/candidate-verification/latest-run"))return route.fulfill({status:200,json:null});
+  if(url.pathname.includes("/code/")){unhandledCode.push(url.pathname);return route.fulfill({status:404,json:{detail:"Unhandled code fixture route"}});}
   if(url.pathname.endsWith("/rag/sources"))return route.fulfill({status:200,json:{sources:url.pathname.includes(slug)?sources:[]}});
   if(url.pathname.endsWith("/runs"))return route.fulfill({status:200,json:{runs:url.pathname.includes(slug)?runs:[],limit:50}});
   return route.fulfill({status:200,json:url.pathname.endsWith("/health")?{status:"healthy",database:"connected"}:url.pathname.includes("session")?{sessions:[]}:[]});
@@ -50,7 +55,7 @@ try{
   await go("qa-source-b","overview","Overview");await page.getByRole("heading",{name:"fixtures/repo-b",exact:true}).waitFor();await page.getByText("No recorded failed-run evidence",{exact:true}).waitFor();
   await go("qa-source-b","knowledge","Knowledge");await page.getByText("No indexed sources returned",{exact:true}).waitFor();assert.equal(await page.getByText("backend/api.py",{exact:true}).count(),0);
   await go("qa-source-b","history","History");await page.getByText("No replayable runs have been persisted",{exact:true}).waitFor();assert.equal(await page.getByRole("link",{name:"Open replay"}).count(),0);
-  assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+  assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);assert.deepEqual(unhandledCode,[]);
   console.log(width+": repository-scoped overview, knowledge filters, source path, hypothesis references, empty changes, history filters and second repository emptiness passed");
  }finally{await context.close();}
  }

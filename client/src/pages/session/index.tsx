@@ -209,12 +209,20 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
     staleTime: 30_000,
     retry: false,
   });
-  const dependencyUnavailable = health?.status === "degraded" || healthError;
+  const dependencyUnavailable = !healthFetching && Boolean(
+    healthError || health?.status === "degraded" || health?.database === "unavailable",
+  );
+  const dependencyConfirmed = !healthFetching && !healthError &&
+    health?.status === "healthy" && health?.database === "connected";
   const dependencyLabel = healthError
     ? "API unavailable"
     : health?.database === "unavailable"
       ? "MongoDB unavailable"
-      : "API connected";
+      : dependencyUnavailable
+        ? "API degraded"
+        : dependencyConfirmed
+          ? "API connected"
+          : "API status unknown";
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border bg-background/90 px-6 py-3 text-xs text-muted-foreground">
       <span className="font-medium text-foreground">
@@ -255,7 +263,9 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
           "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-60",
           dependencyUnavailable
             ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-            : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+            : dependencyConfirmed
+              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : "border-border bg-muted text-muted-foreground",
         )}
       >
         {healthFetching ? "Checking connection…" : dependencyLabel}
@@ -264,7 +274,9 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
         <span className="text-xs text-muted-foreground">
           {healthError
             ? "Check the configured backend URL, then retry."
-            : "Restore Atlas connectivity, then retry."}
+            : health?.database === "unavailable"
+              ? "Restore Atlas connectivity, then retry."
+              : "Check the backend dependency status, then retry."}
         </span>
       ) : null}
       <Link
