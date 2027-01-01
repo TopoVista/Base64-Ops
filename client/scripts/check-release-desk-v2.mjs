@@ -52,6 +52,10 @@ refuse("duplicate Render service despite distinct IDs",(x,c)=>{c.target={provide
 refuse("noncanonical trailing dot alias",(_,c)=>{c.target.domain="demo.example.";},/Canonical domain/);
 refuse("recordId reused across identities",(_,c)=>{c.ci.records.push({...c.ci.records[0],identity:{...identity,context:"other"}});},/CI record identity/);
 refuse("recordId reused across distinct components with conflict",(x,c)=>{const other=JSON.parse(JSON.stringify(c));other.id="worker";other.target.domain="worker.example";other.ci.records[0].identity.context="different";x.components.push(other);},/CI record identity/);
+function crossLookup(x,c){const other=otherAlias(x,c);const lint={...identity,context:"lint"};other.requiredChecks=[lint];other.ci.records.push({...other.ci.records[0],identity:lint,recordId:"lint-1"});other.ci.records.push({...other.ci.records[0],ordinal:2,recordId:"check-2",state:"failure"});return other;}
+test("other complete lookup exposes later failed required check",crossLookup,"unknown");
+{const x=JSON.parse(raw);crossLookup(x,x.components[0]);const r=review(JSON.stringify(x));assert.equal(r.components[0].ci.state,"unknown");assert.equal(r.components[1].ci.state,"matched");assert.equal(r.components[0].ci.reason.includes("newer or known ordinal"),true);checks+=3;}
+test("independently scoped repository and SHA do not override", (x,c)=>{const other=crossLookup(x,c);other.repoId="repo-2";other.revision=B;other.deployment.currentId=other.deployment.currentIdAtEnd="dep-2";other.deployment.records[0].id="dep-2";other.deployment.records[0].repoId="repo-2";other.deployment.records[0].revision=B;other.ci.repoId="repo-2";other.ci.revision=B;for(const row of other.ci.records){row.repoId="repo-2";row.revision=B;row.recordId="other-"+row.recordId;}},"matched");
 assert.equal(review(raw).verification,"declared-import-not-independently-verified");checks++;
 assert.throws(()=>review(raw.replace('"schemaVersion":2','"schemaVersion":1,"schemaVersion":2')),/Duplicate JSON member/);checks++;
 assert.throws(()=>review(JSON.stringify({...baseline,unknown:1})),/unexpected/);checks++;
