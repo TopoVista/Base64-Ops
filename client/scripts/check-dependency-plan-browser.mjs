@@ -72,8 +72,12 @@ try {
    await page.waitForFunction(()=>document.activeElement?.id==="local-simulator");
    assert.equal(await simulatorLink.getAttribute("aria-current"),"location");
    await page.getByRole("link",{name:"Base64 Ops home"}).click();
+   // The hero is already mounted at /#local-simulator, so wait for the actual router transition first.
+   await page.waitForURL(url=>url.pathname==="/"&&url.hash==="");
+   await page.locator('.bp-brand[aria-current="page"]').waitFor();
    await page.getByRole("heading",{name:"Review CI changes before they run."}).waitFor();
    assert.equal(await page.getByRole("link",{name:"Base64 Ops home"}).getAttribute("aria-current"),"page");
+   assert.equal(await simulatorLink.getAttribute("aria-current"),null);
    await page.screenshot({path:join(artifacts,"editorial-entry-"+width+".png"),animations:"disabled"});
    assert.ok((await preview.locator("summary").boundingBox()).height>=44);
    await preview.locator("summary").focus();
