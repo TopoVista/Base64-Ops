@@ -57,11 +57,14 @@ jobs:
     steps: [{run: echo never execute}]
   test:
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
   build:
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
     needs: test
   deploy:
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
     needs: build
 """
 
@@ -103,24 +106,30 @@ def test_conditional_matrix_reusable_dynamic_approval_remain_unknown():
 jobs:
   failed:
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
   conditional:
     if: always()
     needs: failed
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
   matrix:
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
     strategy:
       matrix:
         node: [18, 22]
   reusable:
-    uses: ./some/workflow.yml
+    uses: ./.github/workflows/reusable.yml
   dynamic:
     runs-on: ${{ inputs.runner }}
+    steps: [{run: echo fixture}]
   approval:
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
     environment: production
   output:
     runs-on: ubuntu-latest
+    steps: [{run: echo fixture}]
     needs: conditional
 """
     result = simulate(source(data), Scenario((("failed", Outcome.FAILURE),)))
@@ -138,10 +147,10 @@ def test_invalid_or_redundant_proposed_edges(edge):
 
 
 @pytest.mark.parametrize("data", (
-    "jobs: {a: {runs-on: ubuntu, needs: b}}",
-    "jobs: {a: {runs-on: ubuntu, needs: a}}",
-    "jobs: {a: {runs-on: ubuntu, needs: [a,a]}}",
-    "jobs: {a: {runs-on: ubuntu, needs: '${{ inputs.job }}'}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}], needs: b}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}], needs: a}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}], needs: [a,a]}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}], needs: '${{ inputs.job }}'}}",
     "jobs: {a: {runs-on: ubuntu}, a: {runs-on: mac}}",
     "jobs: {a: &anchor {runs-on: ubuntu}, b: *anchor}",
     "jobs: {a: !unsafe {runs-on: ubuntu}}",
@@ -167,3 +176,60 @@ def test_corrupted_source_blob_rejected():
 def test_outcome_assumptions_require_valid_explicit_identity(outcomes):
     with pytest.raises(SimulationUnavailable):
         simulate(source(BASE), Scenario(outcomes))
+
+
+
+@pytest.mark.parametrize("data", (
+    "jobs: {a: {runs-on: ubuntu}}",
+    "on: push\njobs: {a: {runs-on: ubuntu}}",
+    "on: push\njobs: {a: {runs-on: false, steps: [{run: echo fixture}]}}",
+    "on: push\njobs: {a: {runs-on: 12, steps: [{run: echo fixture}]}}",
+    "on: push\njobs: {a: {runs-on: [ubuntu, false], steps: [{run: echo fixture}]}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, arbitrary: true, steps: [{run: echo fixture}]}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: []}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{run: false}]}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{name: only name}]}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture, uses: a/b@v1}]}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture, bogus: true}]}}",
+    "on: false\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}]}}",
+    "on: arbitrary\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}]}}",
+    "on: [push, false]\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}]}}",
+    "on: {push: {unknown: [main]}}\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}]}}",
+    "on: push\njobs: {a: {uses: ./some/workflow.yml}}",
+    "on: push\njobs: {a: {runs-on: ubuntu, steps: [{uses: nonsense}]}}",
+    "on: push\njobs: {a: {runs-on: {labels: {group: invalid}}, steps: [{run: echo fixture}]}}",
+    "on: {push: {paths: [a], paths-ignore: [b]}}\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}]}}",
+    "on: workflow_run\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}]}}",
+    "on: push\nunknown: x\njobs: {a: {runs-on: ubuntu, steps: [{run: echo fixture}]}}",
+    "on: push\njobs: {a: {uses: ./.github/workflows/a.yml, runs-on: ubuntu}}",
+))
+def test_structurally_invalid_workflow_never_reports_ready(data):
+    with pytest.raises(SimulationUnavailable):
+        simulate(source(data), Scenario(()))
+
+
+def test_static_runner_label_array_is_declared_ready_not_runner_verified():
+    data = """on: [push, pull_request]
+jobs:
+  check:
+    runs-on: [self-hosted, linux, x64]
+    steps: [{uses: actions/checkout@v4}]
+"""
+    result = simulate(source(data), Scenario(()))
+    assert rows(result)["check"].state == State.READY
+    assert result.executed is False
+
+
+def test_group_runner_and_dynamic_label_remain_unknown():
+    data = """on: workflow_dispatch
+jobs:
+  check:
+    runs-on: {group: private, labels: linux}
+    steps: [{run: echo fixture}]
+  dynamic:
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
+    steps: [{run: echo fixture}]
+"""
+    result = simulate(source(data), Scenario(()))
+    assert rows(result)["check"].state == State.UNKNOWN
+    assert rows(result)["dynamic"].state == State.UNKNOWN

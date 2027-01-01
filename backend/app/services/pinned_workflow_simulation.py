@@ -97,8 +97,16 @@ class Simulation:
     limitations: tuple[str, ...]
 
 
-class UniqueLoader(yaml.BaseLoader):
+class UniqueLoader(yaml.SafeLoader):
     """Reject duplicate keys, tags, aliases and excessively complex mappings."""
+
+    # GitHub workflow syntax uses "on" as a string key, not a YAML 1.1
+    # boolean. Keep typed scalar values (e.g. false, null and numbers) so
+    # malformed runners, dependency names and steps cannot become strings.
+    yaml_implicit_resolvers = {
+        key: [(tag, regex) for tag, regex in rules if tag != "tag:yaml.org,2002:bool"]
+        for key, rules in yaml.SafeLoader.yaml_implicit_resolvers.items()
+    }
 
     def construct_mapping(self, node, deep=False):
         result = {}
@@ -107,6 +115,151 @@ class UniqueLoader(yaml.BaseLoader):
                 raise SimulationUnavailable("Invalid or duplicate workflow key.")
             result[key] = val
         return result
+
+
+
+UniqueLoader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"),
+)
+
+# Explicitly bounded supported declarations, not a full GitHub schema validator.
+ROOT_KEYS = {"name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "jobs"}
+EVENT_KEYS = {
+    "push": {"branches", "branches-ignore", "tags", "tags-ignore", "paths", "paths-ignore"},
+    "pull_request": {"types", "branches", "branches-ignore", "paths", "paths-ignore"},
+    "pull_request_target": {"types", "branches", "branches-ignore", "paths", "paths-ignore"},
+    "workflow_dispatch": {"inputs"},
+    "workflow_call": {"inputs", "secrets", "outputs"},
+    "workflow_run": {"workflows", "types", "branches", "branches-ignore"},
+    "repository_dispatch": {"types"},
+    "release": {"types"},
+    "issues": {"types"},
+    "issue_comment": {"types"},
+    "pull_request_review": {"types"},
+    "pull_request_review_comment": {"types"},
+    "check_run": {"types"},
+    "check_suite": {"types"},
+    "deployment": set(),
+    "deployment_status": set(),
+    "create": set(),
+    "delete": set(),
+    "fork": set(),
+    "gollum": set(),
+    "label": {"types"},
+    "milestone": {"types"},
+    "page_build": set(),
+    "public": set(),
+    "registry_package": {"types"},
+    "status": set(),
+    "watch": {"types"},
+    "merge_group": {"types"},
+    "discussion": {"types"},
+    "discussion_comment": {"types"},
+    "schedule": set(),
+}
+NORMAL_JOB_KEYS = {
+    "name", "needs", "if", "runs-on", "permissions", "environment", "concurrency",
+    "outputs", "env", "defaults", "steps", "timeout-minutes", "strategy",
+    "continue-on-error", "container", "services",
+}
+REUSABLE_JOB_KEYS = {
+    "name", "needs", "if", "uses", "with", "secrets", "permissions", "strategy", "concurrency",
+}
+STEP_KEYS = {
+    "id", "name", "if", "uses", "run", "working-directory", "shell",
+    "with", "env", "continue-on-error", "timeout-minutes",
+}
+ACTION_REFERENCE = re.compile(
+    r"(?:\./[^\s]+|docker://[^\s]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[^@\s]+)?@[^\s]+)\Z"
+)
+REUSABLE_REFERENCE = re.compile(
+    r"(?:\./\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml|"
+    r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@[^\s]+)\Z"
+)
+
+
+def _nonempty(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _trigger(root: dict) -> None:
+    if set(root) - ROOT_KEYS:
+        raise SimulationUnavailable("Workflow contains unsupported root fields.")
+    value = root.get("on")
+    if _nonempty(value):
+        events = {value: None}
+    elif isinstance(value, list) and value and all(_nonempty(event) for event in value):
+        if len(set(value)) != len(value):
+            raise SimulationUnavailable("Workflow has duplicate trigger events.")
+        events = dict.fromkeys(value)
+    elif isinstance(value, dict) and value:
+        events = value
+    else:
+        raise SimulationUnavailable("Workflow requires a supported nonempty trigger.")
+    for event, config in events.items():
+        if event not in EVENT_KEYS:
+            raise SimulationUnavailable("Workflow trigger is outside the supported structural subset.")
+        if event == "schedule":
+            if not isinstance(config, list) or not config or any(
+                not isinstance(entry, dict) or set(entry) - {"cron", "timezone"}
+                or not _nonempty(entry.get("cron"))
+                or ("timezone" in entry and not _nonempty(entry["timezone"]))
+                for entry in config
+            ):
+                raise SimulationUnavailable("Workflow schedule requires cron declarations.")
+        elif event == "workflow_run" and (
+            not isinstance(config, dict) or not config.get("workflows")
+        ):
+            raise SimulationUnavailable("workflow_run requires named workflows.")
+        elif config is not None:
+            if not isinstance(config, dict) or set(config) - EVENT_KEYS[event]:
+                raise SimulationUnavailable("Unsupported trigger configuration.")
+            if any(key in config and key + "-ignore" in config for key in ("branches", "paths", "tags")):
+                raise SimulationUnavailable("Trigger cannot mix inclusion and exclusion filters.")
+            for key, item in config.items():
+                if key in {"inputs", "secrets", "outputs"}:
+                    if not isinstance(item, dict) or any(not isinstance(part, dict) for part in item.values()):
+                        raise SimulationUnavailable("Trigger inputs, outputs and secrets must be mappings.")
+                elif not isinstance(item, list) or not item or any(not _nonempty(part) for part in item):
+                    raise SimulationUnavailable("Trigger filters must be nonempty string lists.")
+
+
+def _step_structure(steps) -> None:
+    if not isinstance(steps, list) or not steps:
+        raise SimulationUnavailable("Ordinary jobs require a nonempty steps list.")
+    for step in steps:
+        if not isinstance(step, dict) or set(step) - STEP_KEYS:
+            raise SimulationUnavailable("Unsupported workflow step structure.")
+        if ("run" in step) == ("uses" in step):
+            raise SimulationUnavailable("Each step requires exactly one run or uses declaration.")
+        key = "run" if "run" in step else "uses"
+        if not _nonempty(step[key]):
+            raise SimulationUnavailable("Step run or uses must be a nonempty string.")
+        if key == "uses" and not ACTION_REFERENCE.fullmatch(step[key]):
+            raise SimulationUnavailable("Action step reference is outside the supported structural subset.")
+        if key == "uses" and ("shell" in step or "working-directory" in step):
+            raise SimulationUnavailable("Action steps cannot declare shell or working-directory.")
+        if key == "run" and "with" in step:
+            raise SimulationUnavailable("Run steps cannot declare action inputs.")
+
+
+def _runner_unknown(runner) -> bool:
+    if _nonempty(runner):
+        return "${{" in runner
+    if isinstance(runner, list) and runner and all(_nonempty(label) for label in runner):
+        return any("${{" in label for label in runner)
+    # Runner-group objects are outside this bounded static model.
+    if isinstance(runner, dict) and set(runner) <= {"group", "labels"} and runner:
+        if "group" in runner and not _nonempty(runner["group"]):
+            raise SimulationUnavailable("Runner group must be a nonempty string.")
+        if "labels" in runner:
+            labels = runner["labels"]
+            if not _nonempty(labels) and not (
+                isinstance(labels, list) and labels and all(_nonempty(label) for label in labels)
+            ):
+                raise SimulationUnavailable("Runner group labels must be nonempty strings.")
+        return True
+    raise SimulationUnavailable("Ordinary jobs require a valid runs-on string or labels.")
 
 
 def _decode(source: PinnedWorkflow) -> dict:
@@ -135,6 +288,7 @@ def _decode(source: PinnedWorkflow) -> dict:
         raise SimulationUnavailable("Workflow YAML cannot be safely interpreted.") from None
     if not isinstance(root, dict) or not isinstance(root.get("jobs"), dict):
         raise SimulationUnavailable("Workflow has no supported jobs mapping.")
+    _trigger(root)
     return root
 
 
@@ -161,9 +315,17 @@ def _jobs(root: dict) -> dict[str, Job]:
         ):
             raise SimulationUnavailable("Only unique static dependency names are supported.")
         unknown = sorted(unknown_fields.intersection(value))
-        runner = value.get("runs-on")
-        if not isinstance(runner, str) or "${{" in runner or not runner.strip():
-            unknown.append("runner selection")
+        if "uses" in value:
+            if set(value) - REUSABLE_JOB_KEYS or not _nonempty(value["uses"]) or not REUSABLE_REFERENCE.fullmatch(
+                value["uses"]
+            ):
+                raise SimulationUnavailable("Invalid or unsupported reusable workflow job.")
+        else:
+            if set(value) - NORMAL_JOB_KEYS:
+                raise SimulationUnavailable("Unsupported ordinary job fields.")
+            _step_structure(value.get("steps"))
+            if _runner_unknown(value.get("runs-on")):
+                unknown.append("runner selection")
         jobs[job_id] = Job(job_id, tuple(needs), tuple(unknown))
     if any(dep not in jobs for job in jobs.values() for dep in job.needs):
         raise SimulationUnavailable("Dependency references a missing job.")
@@ -284,7 +446,8 @@ def simulate(source: PinnedWorkflow, scenario: Scenario) -> Simulation:
         (
             "Input outcomes are explicit scenario assumptions, not observed CI outcomes.",
             "Stages describe declared precedence, not time, runners, capacity or actual execution.",
-            "Readiness assumes the workflow was triggered; events, permissions and global controls are not evaluated.",
+            "Readiness assumes the workflow was triggered; filters, permissions and global controls are not evaluated.",
+            "Structural validation covers a bounded subset, not GitHub runner or workflow validation.",
             "No steps, expressions, shell commands, secrets, runner platform or deployment are evaluated or executed.",
             "Unknown job controls are not resolved; proposed dependencies are graph-only, not safe-to-apply verdicts.",
             "Historical replay and actual validated runner execution are not implemented in this model.",
