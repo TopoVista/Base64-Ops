@@ -91,6 +91,7 @@ jobs:
         run: |
           cd client
           node scripts/check-source-preview.cjs
+          node --experimental-strip-types scripts/check-overview-evidence.mjs
           node scripts/check-graph-source-text.cjs
           node scripts/check-incident-inbox.cjs
           node --experimental-strip-types scripts/check-release-desk.mjs

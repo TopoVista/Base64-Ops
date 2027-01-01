@@ -57,6 +57,7 @@ import { toast } from "sonner";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GraphSourceText } from "@/components/graph-source-text";
 import { GraphSnapshotEvidence } from "./graph-snapshot-evidence";
+import { describeOverviewEvidence } from "./overview-evidence";
 
 const sections = [
   "overview",
@@ -279,15 +280,16 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
 function Overview({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;
   const ci = s?.ci;
-  const approval = s?.approvals?.find((a) => a.status === "pending");
+  const evidence = describeOverviewEvidence(s);
+  const approval = evidence.pendingApproval;
   return (
     <>
       <PageTitle
         title="Overview"
-        description="The current operational picture for this repository, backed by the latest persisted investigation."
+        description="Latest recorded repository evidence and approval requests. Live remote revision and index freshness are not verified."
       />
       <div className="grid gap-4 p-6 xl:grid-cols-3">
-        <Panel title="Repository health" icon={CheckCircle2}>
+        <Panel title="Recorded repository" icon={CheckCircle2}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-muted-foreground">Repository</dt>
@@ -309,13 +311,16 @@ function Overview({ data }: { data: SingleSessionResponse }) {
             </div>
           </dl>
         </Panel>
-        <Panel title="Latest investigation" icon={FileSearch}>
+        <Panel title="Latest recorded investigation" icon={FileSearch}>
           {s?.investigation ? (
             <>
               <p className="text-sm font-medium">
-                {label(s.investigation.status)}
+                Recorded result: {label(s.investigation.status)}
               </p>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {evidence.approvalMismatch ? (
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">{evidence.approvalMismatch}</p>
+              ) : null}
+              <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">
                 {s.investigation.summary}
               </p>
               <Link
@@ -332,7 +337,8 @@ function Overview({ data }: { data: SingleSessionResponse }) {
         <Panel title="Pending approval" icon={ShieldCheck}>
           {approval ? (
             <>
-              <p className="text-sm font-medium">{approval.summary}</p>
+              <p className="break-words text-sm font-medium">{approval.summary}</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">Pending in the recorded session. Review the exact request before deciding.</p>
               <p className="mt-2 text-sm text-muted-foreground">
                 Risk: {approval.riskLevel ?? "approval required"}
               </p>
@@ -345,12 +351,11 @@ function Overview({ data }: { data: SingleSessionResponse }) {
             </>
           ) : (
             <Empty>
-              No approval is pending. Read-only investigation never needs
-              approval.
+              {evidence.approvalEmptyLabel}
             </Empty>
           )}
         </Panel>
-        <Panel title="CI signal" icon={Workflow} className="xl:col-span-2">
+        <Panel title="Recorded CI signal" icon={Workflow} className="xl:col-span-2">
           {ci ? (
             <div className="grid gap-2 text-sm md:grid-cols-2">
               <p>
@@ -365,10 +370,23 @@ function Overview({ data }: { data: SingleSessionResponse }) {
                 <span className="text-muted-foreground">Failed jobs:</span>{" "}
                 {ci.failed_jobs.map((job) => job.name).join(", ") || "None"}
               </p>
-              <p>
-                <span className="text-muted-foreground">Current status:</span>{" "}
-                {label(ci.applicability)}
+              <p className="min-w-0 break-words">
+                <span className="text-muted-foreground">Recorded applicability:</span>{" "}
+                {evidence.recordedCiLabel}
               </p>
+              <p className="min-w-0 break-words">
+                <span className="text-muted-foreground">Comparison checkout:</span>{" "}
+                <span className="font-mono">{shortSha(ci.current_head_sha)}</span>
+              </p>
+              <p className="min-w-0 break-words">
+                <span className="text-muted-foreground">Live applicability:</span>{" "}
+                {evidence.liveCiLabel}
+              </p>
+              {evidence.ciRevisionMismatch ? (
+                <p className="text-xs leading-5 text-muted-foreground md:col-span-2">
+                  The recorded comparison checkout differs from the investigation revision. Treat the assessment as historical.
+                </p>
+              ) : null}
             </div>
           ) : (
             <Empty>
