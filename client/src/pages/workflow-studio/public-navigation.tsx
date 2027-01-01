@@ -1,0 +1,37 @@
+import {Link,useLocation} from "react-router-dom";
+import {Workflow} from "lucide-react";
+import "./public-navigation.css";
+
+const localLinks=[
+  {label:"Compare revisions",to:"/source-graph/compare"},
+  {label:"Source graph",to:"/source-graph"},
+  {label:"Local simulator",to:"/#local-simulator"},
+] as const;
+const workspaceLinks=[
+  {label:"Recurrence",to:"/ci-review"},
+  {label:"Capacity planning",to:"/planner"},
+  {label:"Private workspace",to:"/new"},
+  {label:"Recovery desk",to:"/incidents"},
+] as const;
+
+export function PublicNavigation(){
+  const location=useLocation();
+  const current=(to:string)=>to==="/#local-simulator"
+    ?location.pathname==="/"&&location.hash==="#local-simulator"?"location":undefined
+    :location.pathname===to?"page":undefined;
+  return <header className="bp-nav">
+    <div className="bp-nav-inner">
+      <Link className="bp-brand" to="/" aria-label="Base64 Ops home"
+        aria-current={location.pathname==="/"&&!location.hash?"page":undefined}>
+        <span className="bp-brand-mark"><Workflow size={20} aria-hidden="true"/></span>
+        <span>base64<span className="bp-brand-ops">/ops</span></span>
+      </Link>
+      <nav className="bp-local" aria-label="Public workflow tools">
+        {localLinks.map(link=><Link key={link.to} to={link.to} aria-current={current(link.to)}>{link.label}</Link>)}
+      </nav>
+      <nav className="bp-workspace" aria-label="Workspace links">
+        {workspaceLinks.map(link=><Link key={link.to} to={link.to} aria-current={current(link.to)}>{link.label}</Link>)}
+      </nav>
+    </div>
+  </header>;
+}

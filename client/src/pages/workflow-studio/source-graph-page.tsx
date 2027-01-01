@@ -1,7 +1,8 @@
+import {PublicNavigation} from "./public-navigation";
 import {useState,useRef} from "react";
-import {Link,useLocation} from "react-router-dom";
+import {useLocation} from "react-router-dom";
 import {parseTarget,type Target} from "./repo-draft";
-import {ArrowDownToLine,ArrowLeft,ArrowRight,FileCode2,GitBranch,ShieldCheck,Workflow} from "lucide-react";
+import {ArrowDownToLine,ArrowRight,FileCode2,GitBranch,ShieldCheck} from "lucide-react";
 import {addDependency,digest,inspect,SAMPLE,SAMPLE_ID,type Graph,type Identity} from "./source-graph";
 import "./source-graph.css";
 
@@ -51,7 +52,7 @@ export default function SourceGraph(){
  const selectedJob=graph.jobs.find(j=>j.id===selected);
  const candidateJob=proposal?.after.jobs.find(j=>j.id===selected);
  return <main className="sg-page">
- <header className="sg-header"><Link to="/" aria-label="Base64 Ops simulator"><Workflow size={23}/> base64<span>/ops</span></Link><nav aria-label="Workspace links"><Link to="/"><ArrowLeft size={15}/> Template simulator</Link><Link to="/source-graph/compare">Compare revisions <ArrowRight size={15}/></Link><Link to="/incidents">Recovery desk <ArrowRight size={15}/></Link></nav></header>
+ <PublicNavigation/>
  <section className="sg-title"><div><span className="sg-label">WORKFLOW / SOURCE REVIEW</span><h1>Make the dependency visible.</h1><p>Read an existing GitHub Actions file, inspect its declared job graph, and preview one bounded source change before reviewing it in Git.</p></div><div className="sg-scope"><ShieldCheck size={19}/> LOCAL ONLY<small>No CI execution · No repository writes</small></div></section>
  {target&&<section className="sg-import sg-target"><div><span className="sg-label">SELECTED WORKSPACE SNAPSHOT</span><strong>{target.repo} · {target.baseSha.slice(0,12)}</strong><small>{target.baselinePath} · choose the downloaded text snapshot; its hash must match. No repository source is transferred here automatically.</small></div><button onClick={reset}>Clear selection</button></section>}<section className="sg-import" aria-label="Import workflow"><div><span className="sg-label">01 / SOURCE</span><strong><FileCode2 size={17}/> {identity.source==="synthetic"?"Synthetic check workflow":identity.path||"No source loaded"}</strong><small>{fingerprint?"SHA-256 "+fingerprint.slice(0,16)+"… · manual provenance":"Fixture; no repository connection"}</small></div><div className="sg-import-controls"><label className="sg-ack"><input type="checkbox" checked={authorized} onChange={e=>setAuthorized(e.target.checked)}/> Public or authorized redacted workflow only</label><label className="sg-file">Import YAML<input ref={fileRef} type="file" accept=".yml,.yaml" disabled={!authorized} onChange={e=>void load(e.target.files?.[0])}/></label><button onClick={reset}>Load fixture</button></div></section>
  {identity.source==="manual-unverified"&&source&&<section className="sg-identity"><label>Repository (manual)<input value={identity.repo} onChange={e=>updateIdentity("repo",e.target.value)} placeholder="owner/repository"/></label><label>Commit SHA (manual)<input value={identity.sha} onChange={e=>updateIdentity("sha",e.target.value)} placeholder="40 hex characters"/></label><label>Source path<input value={identity.path} onChange={e=>updateIdentity("path",e.target.value)}/></label><p>File bytes hashed locally. Repository/commit identity is supplied by you, not independently verified.</p></section>}
