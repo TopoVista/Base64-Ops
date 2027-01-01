@@ -9,6 +9,7 @@ type RetriableGetConfig = InternalAxiosRequestConfig & {
   /** A fresh Clerk token may be used once after an otherwise-idempotent 401. */
   _base64FreshToken?: string;
   _base64AuthRetried?: boolean;
+  _base64AuthEpoch?: number;
 };
 
 const options = {
@@ -26,19 +27,28 @@ const API = axios.create(options);
  */
 type TokenOptions = { skipCache?: boolean };
 
+let authEpoch = 0;
 let _getToken: ((options?: TokenOptions) => Promise<string | null>) | null = null;
 
 export const setTokenGetter = (fn: (options?: TokenOptions) => Promise<string | null>) => {
+  authEpoch++;
   _getToken = fn;
 };
 
 /** Returns a Clerk token for Fetch-based requests such as the SSE chat stream. */
 export const getAccessToken = async (options?: TokenOptions): Promise<string | null> => {
-  return _getToken ? _getToken(options) : null;
+  const getter = _getToken, epoch = authEpoch;
+  const token = getter ? await getter(options) : null;
+  return epoch === authEpoch ? token : null;
 };
 
 API.interceptors.request.use(async (config) => {
-  const token = (config as RetriableGetConfig)._base64FreshToken ?? await getAccessToken();
+  const request = config as RetriableGetConfig;
+  const epoch = request._base64AuthEpoch ?? authEpoch;
+  request._base64AuthEpoch = epoch;
+  if (epoch !== authEpoch) throw new axios.CanceledError("Authentication changed");
+  const token = request._base64FreshToken ?? await getAccessToken();
+  if (epoch !== authEpoch) throw new axios.CanceledError("Authentication changed");
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -46,9 +56,17 @@ API.interceptors.request.use(async (config) => {
 });
 
 API.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if ((response.config as RetriableGetConfig)._base64AuthEpoch !== authEpoch) {
+      throw new axios.CanceledError("Authentication changed");
+    }
+    return response;
+  },
   async (error) => {
     const request = error.config as RetriableGetConfig | undefined;
+    if (request?._base64AuthEpoch !== undefined && request._base64AuthEpoch !== authEpoch) {
+      return Promise.reject(new axios.CanceledError("Authentication changed"));
+    }
     const responseDetail = typeof error.response?.data?.detail === "string"
       ? error.response.data.detail.toLowerCase()
       : "";
@@ -63,7 +81,7 @@ API.interceptors.response.use(
       !request._base64AuthRetried
     ) {
       const freshToken = await getAccessToken({ skipCache: true });
-      if (freshToken) {
+      if (freshToken && request._base64AuthEpoch === authEpoch) {
         request._base64AuthRetried = true;
         request._base64FreshToken = freshToken;
         return API.request(request);
