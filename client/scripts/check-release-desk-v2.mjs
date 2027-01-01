@@ -5,7 +5,7 @@ const target={provider:"vercel",projectOrServiceId:"prj_demo",domain:"demo.examp
 const identity={kind:"check_run",appId:"app-ci",context:"tests"};
 const c={id:"web",repoId:"repo-1",revision:A,target,requiredChecks:[identity],
 deployment:{target,observedAt:at,complete:true,currentId:"dep-1",currentIdAtEnd:"dep-1",records:[{target,id:"dep-1",repoId:"repo-1",revision:A,state:"READY"}]},
-ci:{repoId:"repo-1",revision:A,observedAt:at,complete:true,records:[{repoId:"repo-1",revision:A,identity,attempt:1,recordId:"check-1",state:"success"}]}};
+ci:{repoId:"repo-1",revision:A,observedAt:at,complete:true,ordering:"declared-authoritative",records:[{repoId:"repo-1",revision:A,identity,ordinal:1,recordId:"check-1",state:"success"}]}};
 const baseline={schemaVersion:2,releaseId:"rel-1",asOf:"2027-01-01T05:01:00.000Z",maxAgeSeconds:900,maxSkewSeconds:120,components:[c]};
 let checks=0;
 function test(name,modify,status){
@@ -26,14 +26,24 @@ test("future",(_,c)=>{c.deployment.observedAt="2027-01-01T05:02:00.000Z";},"unkn
 test("skew",(_,c)=>{c.deployment.observedAt="2027-01-01T04:55:00.000Z";},"unknown");
 test("alias moved",(_,c)=>{c.deployment.currentIdAtEnd="dep-2";},"unknown");
 test("conflicting same ID",(_,c)=>{c.deployment.records.push({...c.deployment.records[0],revision:B});},"unknown");
-test("latest CI pending",(_,c)=>{c.ci.records.push({...c.ci.records[0],attempt:2,recordId:"check-2",state:"pending"});},"incomplete");
+test("latest CI pending",(_,c)=>{c.ci.records.push({...c.ci.records[0],ordinal:2,recordId:"check-2",state:"pending"});},"incomplete");
 test("wrong CI app",(_,c)=>{c.ci.records[0].identity.appId="foreign";},"incomplete");
 test("partial CI pagination",(_,c)=>{c.ci.complete=false;},"unknown");
 test("ambiguous latest attempt",(_,c)=>{c.ci.records.push({...c.ci.records[0],recordId:"check-2",state:"failure"});},"unknown");
 test("neutral not success",(_,c)=>{c.ci.records[0].state="other";},"incomplete");
 test("drift dominates missing CI",(_,c)=>{c.deployment.records[0].revision=B;c.ci=null;},"drift");
 test("explicit render live join not latest failed",(_,c)=>{const t={provider:"render",projectOrServiceId:"srv_demo",domain:null};c.target=t;c.deployment.target=t;c.deployment.records=[{target:t,id:"dep-1",repoId:"repo-1",revision:A,state:"live"},{target:t,id:"failed-latest",repoId:"repo-1",revision:B,state:"other"}];},"matched");
+test("unproven cross-run ordering",(_,c)=>{c.ci.ordering="unknown";},"unknown");
+test("ambiguous earlier ordinal also unknown",(_,c)=>{c.ci.records.push({...c.ci.records[0],recordId:"check-2"},{...c.ci.records[0],recordId:"check-3",ordinal:2});},"unknown");
+test("distinct aliases same project, consistent shared CI record",(x,c)=>{const other=JSON.parse(JSON.stringify(c));other.id="worker";other.target.domain="worker.example";other.deployment.target.domain="worker.example";other.deployment.records[0].target.domain="worker.example";x.components.push(other);},"matched");
 const raw=JSON.stringify(baseline);
+function refuse(name,modify,pattern){const x=JSON.parse(raw);modify(x,x.components[0]);assert.throws(()=>review(JSON.stringify(x)),pattern,name);checks++;}
+refuse("duplicate Vercel target despite distinct IDs/revisions",(x,c)=>{const other=JSON.parse(JSON.stringify(c));other.id="web2";other.revision=B;other.deployment.records[0].revision=B;other.ci.revision=B;other.ci.records[0].revision=B;other.ci.records[0].recordId="check-2";x.components.push(other);},/Duplicate target binding/);
+refuse("same Vercel alias across projects",(x,c)=>{const other=JSON.parse(JSON.stringify(c));other.id="web2";other.target.projectOrServiceId="prj_other";x.components.push(other);},/Duplicate target binding/);
+refuse("duplicate Render service despite distinct IDs",(x,c)=>{c.target={provider:"render",projectOrServiceId:"srv_demo",domain:null};const other=JSON.parse(JSON.stringify(c));other.id="worker";x.components.push(other);},/Duplicate target binding/);
+refuse("noncanonical trailing dot alias",(_,c)=>{c.target.domain="demo.example.";},/Canonical domain/);
+refuse("recordId reused across identities",(_,c)=>{c.ci.records.push({...c.ci.records[0],identity:{...identity,context:"other"}});},/CI record identity/);
+refuse("recordId reused across distinct components with conflict",(x,c)=>{const other=JSON.parse(JSON.stringify(c));other.id="worker";other.target.domain="worker.example";other.ci.records[0].identity.context="different";x.components.push(other);},/CI record identity/);
 assert.equal(review(raw).verification,"declared-import-not-independently-verified");checks++;
 assert.throws(()=>review(raw.replace('"schemaVersion":2','"schemaVersion":1,"schemaVersion":2')),/Duplicate JSON member/);checks++;
 assert.throws(()=>review(JSON.stringify({...baseline,unknown:1})),/unexpected/);checks++;
