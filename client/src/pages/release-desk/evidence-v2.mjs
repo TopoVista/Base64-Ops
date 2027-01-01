@@ -70,7 +70,7 @@ export function parseDeclaredReleaseV2(raw){
   rejectDuplicateMembers(raw);
   if(p.schemaVersion!==2)throw Error("Only v2 pilot packets accepted");
   token(p.releaseId,"release ID");date(p.asOf);count(p.maxAgeSeconds,1,86400);count(p.maxSkewSeconds,0,p.maxAgeSeconds);
-  const names=new Set(), targets=new Set(), domains=new Set(), checkIds=new Map();
+  const names=new Set(), targets=new Set(), domains=new Set(), checkIds=new Map(), deploymentIds=new Map(), checkOrdinals=new Map();
   for(const c of arr(p.components,1,20)){
     obj(c,["id","repoId","revision","target","requiredChecks","deployment","ci"],"component");
     token(c.id,"component ID");if(names.has(c.id))throw Error("Duplicate component");names.add(c.id);
@@ -81,10 +81,21 @@ export function parseDeclaredReleaseV2(raw){
     const keys=arr(c.requiredChecks,1,20).map(identity);
     if(new Set(keys).size!==keys.length)throw Error("Duplicate required check");
     deployment(c.deployment);ci(c.ci);
+    // Bind deployment identity across the entire packet, allowing independent aliases and mutable state.
+    for(const r of c.deployment?.records??[]){
+      const key=JSON.stringify([r.target.provider,r.id]);
+      const binding=JSON.stringify([r.target.projectOrServiceId,r.repoId,r.revision]);
+      if(deploymentIds.has(key)&&deploymentIds.get(key)!==binding)throw Error("Conflicting deployment ID binding");
+      deploymentIds.set(key,binding);
+    }
     const localIds=new Set();
     for(const r of c.ci?.records??[]){
       const fingerprint=JSON.stringify([r.repoId,r.revision,identity(r.identity),r.ordinal,r.state]);
       if(localIds.has(r.recordId)||checkIds.has(r.recordId)&&checkIds.get(r.recordId)!==fingerprint)throw Error("Conflicting or duplicate CI record identity");
+      // Compare only declared normalized ordinals. Same repo/revision/identity/ordinal must name one record.
+      const ordinalKey=JSON.stringify([r.repoId,r.revision,identity(r.identity),r.ordinal]);
+      if(checkOrdinals.has(ordinalKey)&&checkOrdinals.get(ordinalKey)!==r.recordId)throw Error("Conflicting CI ordinal binding");
+      checkOrdinals.set(ordinalKey,r.recordId);
       localIds.add(r.recordId);checkIds.set(r.recordId,fingerprint);
     }
   }
