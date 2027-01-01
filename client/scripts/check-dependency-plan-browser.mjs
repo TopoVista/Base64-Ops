@@ -86,7 +86,23 @@ try {
    for(const code of await preview.locator("dd code").allTextContents())assert.match(code,/^[a-f0-9]{64}$/);
    await preview.locator("summary").press("Enter");
    const primary=page.getByRole("link",{name:"Open repository workspace",exact:true});
-   assert.equal(await primary.getAttribute("href"),"/new");
+   assert.equal(await primary.getAttribute("href"),"/sign-in?redirect=%2Fnew");
+   // The public root deliberately has no Clerk provider. A protected entry
+   // must reload the document before the auth boundary, not throw useAuth.
+   await primary.focus(); await primary.press("Enter");
+   await page.waitForURL(url=>url.pathname==="/sign-in"&&url.searchParams.get("redirect")==="/new");
+   await page.getByRole("heading",{name:"Authentication is not configured"}).waitFor();
+   await page.goBack();
+   await page.getByRole("heading",{name:"Recover failed CI with a reviewable plan."}).waitFor();
+   for(const [label,target] of [["Private workspace","/new"],["Capacity planning","/planner"],["Recovery desk","/incidents"]]){
+     const link=workspaceNav.getByRole("link",{name:label,exact:true});
+     assert.equal(await link.getAttribute("href"),"/sign-in?redirect="+encodeURIComponent(target));
+     await link.focus(); await link.press("Enter");
+     await page.waitForURL(url=>url.pathname==="/sign-in"&&url.searchParams.get("redirect")===target);
+     await page.getByRole("heading",{name:"Authentication is not configured"}).waitFor();
+     await page.goBack();
+     await page.getByRole("heading",{name:"Recover failed CI with a reviewable plan."}).waitFor();
+   }
    const cta=page.getByRole("link",{name:"Compare local workflow files",exact:true});
    await cta.focus();
    assert.equal(await cta.getAttribute("href"),"/source-graph/compare");
@@ -94,7 +110,7 @@ try {
    await page.getByRole("heading",{name:"Review what changed."}).waitFor();
    await page.goBack();
    await page.getByRole("heading",{name:"CI Flight Recorder · Local simulator"}).waitFor();
-   assert.equal(await page.getByRole("link",{name:"Recovery desk",exact:true}).getAttribute("href"),"/incidents");
+   assert.equal(await page.getByRole("link",{name:"Recovery desk",exact:true}).getAttribute("href"),"/sign-in?redirect=%2Fincidents");
    await page.screenshot({path:join(artifacts,`flight-recorder-first-screen-${width}.png`),animations:"disabled"});
    const panel=page.locator(".ws-dependency-plan");
    const summary=panel.locator("summary");

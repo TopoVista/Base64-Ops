@@ -29,6 +29,16 @@ try {
       input: { state: null, search: "?redirect=%2Fsession%2Frepo%2Fhistory" },
       expected: "/session/repo/history",
     },
+    ...["/new", "/planner", "/incidents"].map(path => ({
+      name: "preserves exact workspace start route " + path,
+      input: { state: null, search: "?redirect=" + encodeURIComponent(path) },
+      expected:path,
+    })),
+    {
+      name: "rejects a non-allowlisted workspace sibling",
+      input: { state: null, search: "?redirect=%2Fplanner-other" },
+      expected: "/new",
+    },
     {
       name: "rejects an external redirect",
       input: { state: null, search: "?redirect=https%3A%2F%2Fevil.example" },

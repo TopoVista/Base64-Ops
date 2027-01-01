@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { postAuthRedirectQuery } from "@/lib/auth-redirect";
 import { ArrowRight, GitCompare, Plus, ShieldCheck } from "lucide-react";
 import { compareWorkflows, type Review } from "./source-compare";
 import { SYNTHETIC_BASE, SYNTHETIC_HEAD } from "./source-compare-fixture";
@@ -74,7 +75,7 @@ export function EntryEditorial() {
           <h1 id="base64-entry-title">Recover failed CI with a reviewable plan.</h1>
           <p>Investigate a failed run in its repository context, review source-backed findings and proposed changes, and decide what gets approved.</p>
           <div className="be-actions">
-            <Link className="be-cta" to="/new">Open repository workspace <ArrowRight size={19} aria-hidden="true"/></Link>
+            <Link className="be-cta" to={`/sign-in${postAuthRedirectQuery("/new")}`} reloadDocument>Open repository workspace <ArrowRight size={19} aria-hidden="true"/></Link>
             <Link className="be-secondary" to="/source-graph/compare">Compare local workflow files <ArrowRight size={15} aria-hidden="true"/></Link>
             <Link className="be-lab" to="/#local-simulator">Try the synthetic lab</Link>
           </div>

@@ -21,6 +21,8 @@ function isAllowedPostAuthPath(value: string): boolean {
   const pathname = value.split(/[?#]/, 1)[0];
   return (
     pathname === "/new" ||
+    pathname === "/planner" ||
+    pathname === "/incidents" ||
     pathname === "/billing" ||
     pathname.startsWith("/session/") ||
     pathname.startsWith("/dev/runs/")

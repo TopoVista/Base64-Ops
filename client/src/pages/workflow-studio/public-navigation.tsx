@@ -1,5 +1,6 @@
 import {Link,useLocation} from "react-router-dom";
 import {Workflow} from "lucide-react";
+import {postAuthRedirectQuery} from "@/lib/auth-redirect";
 import "./public-navigation.css";
 
 const localLinks=[
@@ -8,10 +9,10 @@ const localLinks=[
   {label:"Local simulator",to:"/#local-simulator"},
 ] as const;
 const workspaceLinks=[
-  {label:"Recurrence",to:"/ci-review"},
-  {label:"Capacity planning",to:"/planner"},
-  {label:"Private workspace",to:"/new"},
-  {label:"Recovery desk",to:"/incidents"},
+  {label:"Recurrence",to:"/ci-review",requiresAuth:false},
+  {label:"Capacity planning",to:"/planner",requiresAuth:true},
+  {label:"Private workspace",to:"/new",requiresAuth:true},
+  {label:"Recovery desk",to:"/incidents",requiresAuth:true},
 ] as const;
 
 export function PublicNavigation(){
@@ -30,7 +31,7 @@ export function PublicNavigation(){
         {localLinks.map(link=><Link key={link.to} to={link.to} aria-current={current(link.to)}>{link.label}</Link>)}
       </nav>
       <nav className="bp-workspace" aria-label="Workspace links">
-        {workspaceLinks.map(link=><Link key={link.to} to={link.to} aria-current={current(link.to)}>{link.label}</Link>)}
+        {workspaceLinks.map(link=><Link key={link.to} to={link.requiresAuth?`/sign-in${postAuthRedirectQuery(link.to)}`:link.to} reloadDocument={link.requiresAuth} aria-current={current(link.to)}>{link.label}</Link>)}
       </nav>
     </div>
   </header>;
