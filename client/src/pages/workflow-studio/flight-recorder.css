@@ -12,3 +12,38 @@
 @media(min-width:761px){.ws-intro{padding-top:18px;padding-bottom:14px}.ws-intro h1{font-size:clamp(37px,3.8vw,55px)}.ws-top{height:58px}.ws-canvas-scroll{min-height:334px}.ws-canvas{height:345px}.ws-toolbar{padding-top:12px;padding-bottom:12px}}
 @media(max-width:350px){.ws-brand{font-size:17px;gap:6px}.ws-brand-mark{width:28px;height:28px}.ws-enter{padding:9px 8px;font-size:12px}.ws-top{gap:8px}.ws-top nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:7px}.ws-top nav a{white-space:normal;align-items:flex-start;min-height:34px;font-size:11px;line-height:1.3}.ws-top nav svg{flex-shrink:0}.ws-intro{padding-top:16px}.ws-intro h1{font-size:34px}}
 .ws-ops{color:#a5c7ff}.ws-toolbar .ws-button,.ws-toolbar select{background:#263955;border-color:#536a91}.ws-toolbar .ws-primary{background:#1755d9;border-color:#1755d9}.ws-toolbar .ws-primary:hover:not(:disabled){background:#123e9e}
+
+/* Local lab uses the public review palette; semantic states remain distinct. */
+.ws { --paper:#0b1424; --ink:#f3f7ff; --soft:#b9cbe4; --line:#314461; --pine:#9cc8ff; --lab-panel:#0e1c36; --lab-control:#142743; --lab-inset:#09172c; --lab-border:#536a91; background:var(--paper); color:var(--ink); color-scheme:dark; }
+.ws .ws-intro .ws-run-label { border-top-color:var(--line); }
+.ws .ws-run-label span,.ws .ws-guided-title strong svg,.ws .ws-guided-reasons summary,.ws .ws-candidate-preview summary,.ws .ws-recipe-diff h4 svg,.ws .ws-events-head h3 svg { color:var(--pine); }
+.ws .ws-workbench,.ws .ws-evidence,.ws .ws-safety,.ws .ws-left,.ws .ws-right,.ws .ws-wire,.ws .ws-dependency-plan,.ws .ws-runbar,.ws .ws-setup-rack,.ws .ws-setup-rack .ws-guided,.ws .ws-setup-rack .ws-recipe,.ws .ws-setup-rack .ws-repo-draft { background:var(--lab-panel); color:var(--ink);border-color:var(--line); }
+.ws .ws-library button { color:var(--ink); border-color:var(--line); }
+.ws .ws-library button:hover,.ws .ws-library button[aria-pressed=true] { background:var(--lab-control); border-color:var(--lab-border); }
+.ws .ws-library small,.ws .ws-field p,.ws .ws-note p,.ws .ws-canvas-foot,.ws .ws-policy-status { color:var(--soft)!important; }
+.ws .ws-icon,.ws .ws-library .ws-icon { background:#263955; color:#c8d8ef; }
+.ws .ws-library button[aria-pressed=true] .ws-icon { background:#314b73; color:var(--pine); }
+.ws .ws-included { color:#9cd9b5; }
+.ws .ws-note,.ws .ws-edge-row,.ws .ws-repo-proof,.ws .ws-preflight,.ws .ws-recipe-preview,.ws .ws-recipe-diff-grid>div,.ws .ws-event-header,.ws .ws-empty-icon{background:var(--lab-control);color:var(--ink);border-color:var(--line);}
+.ws .ws-edge-row:hover{background:#3e2635;color:#ffd2ce;}
+.ws .ws-guided-title strong,.ws .ws-safety li,.ws .ws-stream-status,.ws .ws-footer{color:var(--soft);}
+.ws .ws-footer{border-color:var(--line);}
+.ws .ws-button,.ws select,.ws .ws-repo-form input:not([type=checkbox]):not([type=file]),.ws .ws-recipe-name input{color:var(--ink);background:var(--lab-inset);border-color:var(--lab-border);min-height:44px;}
+.ws .ws-button:hover:not(:disabled){background:var(--lab-control);}
+.ws .ws-primary{background:var(--pine);color:var(--lab-inset);border-color:var(--pine);}
+.ws .ws-primary:hover:not(:disabled){background:#c6e0ff;color:var(--lab-inset);}
+.ws .ws-button:disabled{opacity:.65;}
+.ws .ws-tabs{background:var(--lab-inset);border-color:var(--line);}
+.ws .ws-tabs button[aria-pressed=true]{background:var(--lab-control);color:var(--pine);}
+.ws .ws-valid,.ws .ws-outcome,.ws .ws-canvas-title .ws-valid{color:#9fe0b5!important;}
+.ws .ws-outcome{background:#15392e;}
+.ws .ws-invalid,.ws .ws-error,.ws .ws-recipe-content .ws-error,.ws .ws-remove{color:#ffc0ad!important;}
+.ws .ws-warning,.ws .ws-dependency-plan .ws-dependency-blocked{background:#3a2a22;color:#ffd6a5;border-color:#886744;}
+.ws .ws-retry-mini,.ws .ws-node.ws-phase-review small{color:#f7d79a;}
+.ws .ws-node.ws-phase-review{background:#2b3040;}
+.ws .ws-node.ws-phase-blocked{background:#342638;}
+.ws .ws-node.ws-phase-blocked small{color:#ffd0c2;}
+.ws .ws-standard-controls input,.ws .ws-confirm input,.ws .ws-repo-file input[type=checkbox],.ws .ws-repo-check input{accent-color:var(--pine);}
+.ws button:focus-visible,.ws select:focus-visible,.ws a:focus-visible,.ws [tabindex]:focus-visible,.ws input:focus-visible,.ws summary:focus-visible,.ws-import:focus-within{outline:2px solid var(--pine);outline-offset:3px;}
+.ws ::selection{background:#325789;color:#fff;}
+.ws .ws-canvas-scroll,.ws .ws-event-table,.ws .ws-yaml{scrollbar-color:var(--lab-border) var(--lab-inset);}
