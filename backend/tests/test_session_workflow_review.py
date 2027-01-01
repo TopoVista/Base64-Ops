@@ -44,7 +44,9 @@ class FakeCollection:
             return all(
                 (
                     isinstance(value(row, key), int) and value(row, key) > want["$gt"]
-                    if isinstance(want, dict) and "$gt" in want else value(row, key) == want
+                    if isinstance(want, dict) and "$gt" in want
+                    else value(row, key) in want["$in"] if isinstance(want, dict) and "$in" in want
+                    else value(row, key) == want
                 )
                 for key, want in query.items()
             )
@@ -119,10 +121,12 @@ jobs:
     indexed = {
         "_id": "index-a", "userId": OWNER, "sessionId": SESSION_ID, "repositoryId": REPO_URL,
         "commitSha": sha, "validAt": sha, "status": "ready", "chunkCount": 4,
+        "corpusHash": "a"*64, "knownAt": "fixture-index-time",
     }
     evidence = {
         "id": "evidence-a", "userId": OWNER, "sessionId": SESSION_ID, "repositoryId": REPO_URL,
         "commitSha": sha, "path": PATH, "sourceType": "repo_file", "metadata": {"state": "current"},
+        "contentHash": "b"*64, "retrievedAt": "fixture-evidence-time",
     }
     db = type("DB", (), {})()
     db.sessions = FakeCollection([session])
@@ -179,10 +183,11 @@ def test_candidate_preview_requires_real_current_evidence_and_never_writes(setup
     assert result["proposal"]["status"] == "proposed_not_executed"
     assert result["proposal"]["source_receipts"][0]["git_blob_oid"] == identity["blob"]
     assert result["proposal"]["proposal"]["edits"][0]["path"] == TARGET
-    assert db.evidence.queries == [{
+    initial_query = {
         "userId": OWNER, "sessionId": SESSION_ID, "repositoryId": REPO_URL,
         "commitSha": identity["sha"], "path": PATH, "sourceType": "repo_file", "metadata.state": "current",
-    }]
+    }
+    assert db.evidence.queries == [initial_query, {**initial_query, "id": {"$in": ["evidence-a"]}}]
     assert not (repo / TARGET).exists()
     assert git(repo, "status", "--porcelain") == ""
     db.evidence.rows[0]["metadata"]["state"] = "historical"
@@ -255,3 +260,99 @@ def test_request_cannot_supply_authority_or_bytes(setup, extra):
 def test_rate_limit_classification():
     assert is_expensive_path(ROUTE + "workflow-simulation")
     assert is_expensive_path(ROUTE + "workflow-node-proposal")
+
+
+
+@pytest.mark.parametrize("lane", ["simulation", "proposal"])
+@pytest.mark.parametrize("mutation", [
+    "index_removed", "index_id", "index_chunks", "index_status", "index_valid_at",
+    "index_republished", "index_corpus", "session_branch", "session_repo_id",
+    "session_owner", "session_repo_url", "checkout_branch", "checkout_sha",
+])
+def test_midflight_revalidation_rejects_changed_admission(setup, monkeypatch, lane, mutation):
+    client, db, repo, _user, identity = setup
+
+    def mutate():
+        index = db.rag_snapshots.rows[0]
+        session = db.sessions.rows[0]
+        if mutation == "index_removed":
+            db.rag_snapshots.rows.clear()
+        elif mutation == "index_id":
+            index["_id"] = "replacement"
+        elif mutation == "index_chunks":
+            index["chunkCount"] = 5
+        elif mutation == "index_status":
+            index["status"] = "empty"
+        elif mutation == "index_valid_at":
+            index["validAt"] = "f"*40
+        elif mutation == "index_republished":
+            index["knownAt"] = "later-index-time"
+        elif mutation == "index_corpus":
+            index["corpusHash"] = "c"*64
+        elif mutation == "session_branch":
+            session["branchName"] = "agent/other-new"
+        elif mutation == "session_repo_id":
+            session["repositoryId"] = REPO_URL
+        elif mutation == "session_owner":
+            session["userId"] = "owner-b"
+        elif mutation == "session_repo_url":
+            session["repoUrl"] = "https://github.com/example/other"
+        elif mutation == "checkout_branch":
+            git(repo, "checkout", "-b", "agent/other")
+        elif mutation == "checkout_sha":
+            git(repo, "commit", "--allow-empty", "-qm", "new revision")
+
+    if lane == "simulation":
+        original = review.simulate
+
+        def model(*args):
+            result = original(*args)
+            # Mutation occurs in the worker thread before the result is returned.
+            mutate()
+            return result
+
+        monkeypatch.setattr(review, "simulate", model)
+        result = client.post(ROUTE + "workflow-simulation", json=identity)
+    else:
+        original = review.compile_node_verification
+
+        def compiler(**kwargs):
+            result = original(**kwargs)
+            mutate()
+            return result
+
+        monkeypatch.setattr(review, "compile_node_verification", compiler)
+        result = client.post(ROUTE + "workflow-node-proposal", json={**identity, "job": "build"})
+    assert result.status_code in {404, 409}, result.text
+    assert "simulation" not in result.json() and "proposal" not in result.json()
+    assert not (repo / TARGET).exists()
+
+
+@pytest.mark.parametrize("mutation", ["historical", "deleted", "content_hash", "retrieved_at", "owner", "duplicate"])
+def test_midflight_evidence_provenance_change_discards_proposal(setup, monkeypatch, mutation):
+    client, db, repo, _user, identity = setup
+    original = review.compile_node_verification
+
+    def compiler(**kwargs):
+        result = original(**kwargs)
+        evidence = db.evidence.rows[0]
+        if mutation == "historical":
+            evidence["metadata"]["state"] = "historical"
+        elif mutation == "deleted":
+            db.evidence.rows.clear()
+        elif mutation == "content_hash":
+            evidence["contentHash"] = "c"*64
+        elif mutation == "retrieved_at":
+            evidence["retrievedAt"] = "later"
+        elif mutation == "owner":
+            evidence["userId"] = "owner-b"
+        elif mutation == "duplicate":
+            db.evidence.rows.append(evidence.copy())
+        return result
+
+    monkeypatch.setattr(review, "compile_node_verification", compiler)
+    result = client.post(ROUTE + "workflow-node-proposal", json={**identity, "job": "build"})
+    assert result.status_code == 409, result.text
+    assert "evidence" in result.json()["detail"].lower()
+    assert db.evidence.queries[-1]["id"] == {"$in": ["evidence-a"]}
+    assert not (repo / TARGET).exists()
