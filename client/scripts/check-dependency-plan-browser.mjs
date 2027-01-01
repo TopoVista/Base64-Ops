@@ -31,7 +31,7 @@ try {
    const errors=[];
    page.on("pageerror",err=>errors.push(err.message));
    await page.goto(baseUrl,{waitUntil:"domcontentloaded",timeout:30000});
-   await page.getByRole("heading",{name:"Review CI changes before they run."}).waitFor({state:"visible"});
+   await page.getByRole("heading",{name:"Recover failed CI with a reviewable plan."}).waitFor({state:"visible"});
    const preview=page.getByRole("region",{name:"Computed synthetic workflow comparison"});
    await preview.getByRole("heading",{name:"1 changed job"}).waitFor();
    assert.match(await preview.innerText(),/lint → test/);
@@ -40,8 +40,8 @@ try {
    const originalAndCandidate=preview.getByLabel("Normalized declared prerequisites");
    assert.match(await originalAndCandidate.innerText(),/needs: \[\]/);
    assert.match(await originalAndCandidate.innerText(),/needs: \["lint"\]/);
-   const art=page.locator(".be-art img");
-   assert.ok(await art.evaluate(async img=>{await img.decode();return img.complete&&img.naturalWidth>0&&img.naturalWidth<=960}));
+   const flow=page.getByRole("list",{name:"Repository investigation process"});
+   assert.match(await flow.innerText(),/Investigate[\s\S]*Review[\s\S]*Decide/);
    const hero=await page.locator(".be-entry").evaluate(el=>({scroll:el.scrollWidth,width:el.clientWidth,right:el.getBoundingClientRect().right,viewport:document.documentElement.clientWidth,top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom}));
    assert.ok(hero.scroll<=hero.width+1&&hero.right<=hero.viewport+1,JSON.stringify(hero));
    if(width===1528||width===1440)assert.ok(hero.bottom<=643,JSON.stringify(hero));
@@ -75,7 +75,7 @@ try {
    // The hero is already mounted at /#local-simulator, so wait for the actual router transition first.
    await page.waitForURL(url=>url.pathname==="/"&&url.hash==="");
    await page.locator('.bp-brand[aria-current="page"]').waitFor();
-   await page.getByRole("heading",{name:"Review CI changes before they run."}).waitFor();
+   await page.getByRole("heading",{name:"Recover failed CI with a reviewable plan."}).waitFor();
    assert.equal(await page.getByRole("link",{name:"Base64 Ops home"}).getAttribute("aria-current"),"page");
    assert.equal(await simulatorLink.getAttribute("aria-current"),null);
    await page.screenshot({path:join(artifacts,"editorial-entry-"+width+".png"),animations:"disabled"});
@@ -85,14 +85,32 @@ try {
    assert.equal(await preview.locator("dd code").count(),2);
    for(const code of await preview.locator("dd code").allTextContents())assert.match(code,/^[a-f0-9]{64}$/);
    await preview.locator("summary").press("Enter");
-   const cta=page.getByRole("link",{name:"Review workflow revisions",exact:true});
+   const primary=page.getByRole("link",{name:"Open repository workspace",exact:true});
+   assert.equal(await primary.getAttribute("href"),"/sign-in?redirect=%2Fnew");
+   // The public root deliberately has no Clerk provider. A protected entry
+   // must reload the document before the auth boundary, not throw useAuth.
+   await primary.focus(); await primary.press("Enter");
+   await page.waitForURL(url=>url.pathname==="/sign-in"&&url.searchParams.get("redirect")==="/new");
+   await page.getByRole("heading",{name:"Authentication is not configured"}).waitFor();
+   await page.goBack();
+   await page.getByRole("heading",{name:"Recover failed CI with a reviewable plan."}).waitFor();
+   for(const [label,target] of [["Private workspace","/new"],["Capacity planning","/planner"],["Recovery desk","/incidents"]]){
+     const link=workspaceNav.getByRole("link",{name:label,exact:true});
+     assert.equal(await link.getAttribute("href"),"/sign-in?redirect="+encodeURIComponent(target));
+     await link.focus(); await link.press("Enter");
+     await page.waitForURL(url=>url.pathname==="/sign-in"&&url.searchParams.get("redirect")===target);
+     await page.getByRole("heading",{name:"Authentication is not configured"}).waitFor();
+     await page.goBack();
+     await page.getByRole("heading",{name:"Recover failed CI with a reviewable plan."}).waitFor();
+   }
+   const cta=page.getByRole("link",{name:"Compare local workflow files",exact:true});
    await cta.focus();
    assert.equal(await cta.getAttribute("href"),"/source-graph/compare");
    await cta.press("Enter");
    await page.getByRole("heading",{name:"Review what changed."}).waitFor();
    await page.goBack();
    await page.getByRole("heading",{name:"CI Flight Recorder · Local simulator"}).waitFor();
-   assert.equal(await page.getByRole("link",{name:"Recovery desk",exact:true}).getAttribute("href"),"/incidents");
+   assert.equal(await page.getByRole("link",{name:"Recovery desk",exact:true}).getAttribute("href"),"/sign-in?redirect=%2Fincidents");
    await page.screenshot({path:join(artifacts,`flight-recorder-first-screen-${width}.png`),animations:"disabled"});
    const panel=page.locator(".ws-dependency-plan");
    const summary=panel.locator("summary");
@@ -138,7 +156,7 @@ try {
    await summary.press("Enter");
    assert.equal(await panel.getAttribute("open"),null);
    // Real source graph is local-only; actual graph edit, diff and import workflow.
-   await page.getByRole("link",{name:"Open source graph",exact:true}).click();
+   await publicNav.getByRole("link",{name:"Source graph",exact:true}).click();
    await page.getByRole("heading",{name:"Make the dependency visible."}).waitFor();
    const sourceConsent=page.getByRole("checkbox",{name:"Public or authorized redacted workflow only"});
    const sourceInput=page.locator('input[type="file"]');

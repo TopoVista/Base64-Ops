@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { postAuthRedirectQuery } from "@/lib/auth-redirect";
 import { ArrowRight, GitCompare, Plus, ShieldCheck } from "lucide-react";
 import { compareWorkflows, type Review } from "./source-compare";
 import { SYNTHETIC_BASE, SYNTHETIC_HEAD } from "./source-compare-fixture";
@@ -71,18 +72,20 @@ export function EntryEditorial() {
     <section className="be-entry" aria-labelledby="base64-entry-title">
       <div className="be-entry-inner">
         <div className="be-intro">
-          <h1 id="base64-entry-title">Review CI changes before they run.</h1>
-          <p>Compare two workflow revisions, see what changed in their declared jobs and dependencies, and retain an exact local review receipt.</p>
+          <h1 id="base64-entry-title">Recover failed CI with a reviewable plan.</h1>
+          <p>Investigate a failed run in its repository context, review source-backed findings and proposed changes, and decide what gets approved.</p>
           <div className="be-actions">
-            <Link className="be-cta" to="/source-graph/compare">Review workflow revisions <ArrowRight size={19} aria-hidden="true"/></Link>
-            <Link className="be-secondary" to="/new">Private workspace <ArrowRight size={15} aria-hidden="true"/></Link>
+            <Link className="be-cta" to={`/sign-in${postAuthRedirectQuery("/new")}`} reloadDocument>Open repository workspace <ArrowRight size={19} aria-hidden="true"/></Link>
+            <Link className="be-secondary" to="/source-graph/compare">Compare local workflow files <ArrowRight size={15} aria-hidden="true"/></Link>
+            <Link className="be-lab" to="/#local-simulator">Try the synthetic lab</Link>
           </div>
         </div>
         <FixtureEvidence/>
-        <figure className="be-art">
-          <img src="/images/base64-workflow-editorial.webp" width="960" height="540" alt="" loading="eager" decoding="async"/>
-          <figcaption>Concept illustration · Not an actual workflow topology</figcaption>
-        </figure>
+        <ol className="be-flow" aria-label="Repository investigation process">
+          <li><span>01</span><div><strong>Investigate</strong><small>Repository and failed-run evidence</small></div></li>
+          <li><span>02</span><div><strong>Review</strong><small>Source context and proposed repair</small></div></li>
+          <li><span>03</span><div><strong>Decide</strong><small>Explicit human approval</small></div></li>
+        </ol>
       </div>
     </section>
   );
