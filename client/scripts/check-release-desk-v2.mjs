@@ -33,6 +33,14 @@ test("partial CI pagination",(_,c)=>{c.ci.complete=false;},"unknown");
 test("neutral not success",(_,c)=>{c.ci.records[0].state="other";},"incomplete");
 test("drift dominates missing CI",(_,c)=>{c.deployment.records[0].revision=B;c.ci=null;},"drift");
 test("explicit render live join not latest failed",(_,c)=>{const t={provider:"render",projectOrServiceId:"srv_demo",domain:null};c.target=t;c.deployment.target=t;c.deployment.records=[{target:t,id:"dep-1",repoId:"repo-1",revision:A,state:"live"},{target:t,id:"failed-latest",repoId:"repo-1",revision:B,state:"other"}];},"matched");
+function renderLookup(c){const t={provider:"render",projectOrServiceId:"srv_demo",domain:null};c.target=t;c.deployment.target=t;c.deployment.records=[{target:t,id:"dep-1",repoId:"repo-1",revision:A,state:"live"}];}
+test("Render simultaneous in-scope live IDs refused despite matching selection",(_,c)=>{renderLookup(c);c.deployment.records.push({...c.deployment.records[0],id:"dep-2",revision:B});},"unknown");
+test("Render simultaneous same-revision live IDs also contradictory",(_,c)=>{renderLookup(c);c.deployment.records.push({...c.deployment.records[0],id:"dep-2"});},"unknown");
+test("Render null selected with live record contradictory",(_,c)=>{renderLookup(c);c.deployment.currentId=c.deployment.currentIdAtEnd=null;},"unknown");
+test("Render selected ID not the declared live ID",(_,c)=>{renderLookup(c);c.deployment.currentId=c.deployment.currentIdAtEnd="dep-2";c.deployment.records.push({...c.deployment.records[0],id:"dep-2",state:"other"});},"unknown");
+test("Render genuinely absent live record with null selection",(_,c)=>{renderLookup(c);c.deployment.currentId=c.deployment.currentIdAtEnd=null;c.deployment.records[0].state="other";},"incomplete");
+test("Render foreign service live record does not contradict scoped selection",(_,c)=>{renderLookup(c);c.deployment.records.push({...c.deployment.records[0],target:{provider:"render",projectOrServiceId:"srv_foreign",domain:null},id:"dep-2",revision:B});},"matched");
+test("Vercel multiple READY records preserve explicit domain alias selection",(_,c)=>{c.deployment.records.push({...c.deployment.records[0],id:"dep-2",revision:B});},"matched");
 test("unproven cross-run ordering",(_,c)=>{c.ci.ordering="unknown";},"unknown");
 
 test("distinct aliases same project, consistent shared CI record",(x,c)=>{const other=JSON.parse(JSON.stringify(c));other.id="worker";other.target.domain="worker.example";other.deployment.target.domain="worker.example";other.deployment.records[0].target.domain="worker.example";x.components.push(other);},"matched");

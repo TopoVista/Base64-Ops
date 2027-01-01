@@ -107,6 +107,13 @@ function assessDeploy(p,c){
   const d=c.deployment;
   if(!d||!fresh(p,d.observedAt)||!sameTarget(d.target,c.target)||!d.complete)return finding("unknown","Missing, stale, future, incomplete or foreign target lookup");
   if(d.currentId!==d.currentIdAtEnd)return finding("unknown","Target changed during lookup");
+  // Render's live state is service-scoped; unlike Vercel READY, it denotes the current deployment.
+  // Refuse contradictory selection instead of treating a selected matching record as sufficient.
+  if(c.target.provider==="render"){
+    const liveIds=new Set(d.records.filter(r=>r.state==="live"&&sameTarget(r.target,c.target)).map(r=>r.id));
+    if(liveIds.size>1||liveIds.size===1&&!liveIds.has(d.currentId))
+      return finding("unknown","Contradictory declared Render current selection and service live records");
+  }
   if(d.currentId===null)return finding("incomplete","Complete declared lookup reports no current deployment");
   const rows=d.records.filter(r=>r.id===d.currentId);
   if(rows.length!==1||!sameTarget(rows[0].target,c.target))return finding("unknown","Current deployment record missing, conflicting or outside target");

@@ -43,6 +43,14 @@ try{
    }
    await field.fill(raw+" ");assert.equal(await result.count(),0);
    await page.getByRole("button",{name:"Evaluate declared packet"}).click();await result.waitFor();assert.match(await result.innerText(),/DECLARED IMPORT/);
+   const contradictory=JSON.parse(raw), api=contradictory.components.find(c=>c.id==="api");
+   api.deployment.records.push({...api.deployment.records[0],id:"synthetic-conflicting-live"});
+   await field.fill(JSON.stringify(contradictory));
+   await evaluateButton.click();await result.waitFor();
+   const apiCard=result.getByRole("article",{name:"Component api"});
+   assert.match(await apiCard.innerText(),/Contradictory declared Render current selection/);
+   assert.match(await apiCard.innerText(),/Workflow\/run attempt provenance is not independently verified/);
+   assert.match(await apiCard.innerText(),/Unknown/);
    await field.fill("{}");await page.getByRole("button",{name:"Evaluate declared packet"}).click();await page.getByRole("alert").waitFor();assert.equal(await result.count(),0);
    await page.getByRole("button",{name:"Return to v1 (clears v2)"}).click();await page.getByRole("heading",{name:"Release reconciliation",exact:true}).waitFor();
    assert.equal(await page.getByRole("heading",{name:"Service register"}).count(),0);
