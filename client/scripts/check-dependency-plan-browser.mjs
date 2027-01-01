@@ -179,6 +179,70 @@ try {
    assert.equal(await page.getByLabel("Exact candidate unified diff").count(),0);
    assert.equal(await candidateNeeds.count(),0);
    assert.match(await originalNeeds.innerText(),/None/);
+   // Revoking consent invalidates in-flight reads even if consent is checked again.
+   const revokedFixture={name:"revoked.yml",mimeType:"text/yaml",buffer:Buffer.from("on: [push]\njobs: {revoked: {runs-on: ubuntu-latest, steps: [{run: echo fixture}]}}")};
+   const rejectedFixture={...revokedFixture,name:"rejected.yml"};
+   await page.evaluate(()=>{
+     const descriptor=Object.getOwnPropertyDescriptor(File.prototype,"arrayBuffer");
+     const original=File.prototype.arrayBuffer;
+     const digestDescriptor=Object.getOwnPropertyDescriptor(SubtleCrypto.prototype,"digest");
+     const originalDigest=SubtleCrypto.prototype.digest;
+     window.__sourceRead={pending:null,digestCalls:0,restore:()=>{
+       if(descriptor)Object.defineProperty(File.prototype,"arrayBuffer",descriptor);
+       else delete File.prototype.arrayBuffer;
+       Object.defineProperty(SubtleCrypto.prototype,"digest",digestDescriptor);
+       delete window.__sourceRead;
+     }};
+     Object.defineProperty(SubtleCrypto.prototype,"digest",{...digestDescriptor,value:function(...args){
+       window.__sourceRead.digestCalls++;
+       return originalDigest.apply(this,args);
+     }});
+     Object.defineProperty(File.prototype,"arrayBuffer",{configurable:true,writable:true,value:function(){
+       if(!["revoked.yml","rejected.yml"].includes(this.name))return original.call(this);
+       return new Promise((resolve,reject)=>{
+         window.__sourceRead.pending={name:this.name,release:async(fail)=>{
+           window.__sourceRead.pending=null;
+           if(fail)reject(new Error("Deferred synthetic rejection"));
+           else resolve(await original.call(this));
+           await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+         }};
+       });
+     }});
+   });
+   try{
+     await sourceConsent.check();
+     await sourceInput.setInputFiles(revokedFixture);
+     await page.waitForFunction(()=>window.__sourceRead.pending?.name==="revoked.yml");
+     await page.getByText("No source loaded",{exact:true}).waitFor();
+     await sourceConsent.focus();await sourceConsent.press("Space");
+     assert.equal(await sourceInput.isEnabled(),false);
+     await sourceConsent.press("Space");
+     assert.equal(await sourceInput.isEnabled(),true);
+     await page.evaluate(()=>window.__sourceRead.pending.release(false));
+     assert.equal(await page.evaluate(()=>window.__sourceRead.digestCalls),0,"Revoked bytes must not be parsed and hashed");
+     assert.equal(await page.getByRole("button",{name:/revoked Line/}).count(),0);
+     assert.equal(await page.getByText("No source loaded",{exact:true}).count(),1);
+     assert.equal(await patch.count(),0);
+     assert.equal(await page.getByRole("button",{name:"Download review packet"}).count(),0);
+     // The same bytes may be explicitly selected again under fresh consent.
+     await sourceInput.setInputFiles(revokedFixture);
+     await page.waitForFunction(()=>window.__sourceRead.pending?.name==="revoked.yml");
+     await page.evaluate(()=>window.__sourceRead.pending.release(false));
+     await page.getByRole("button",{name:/revoked Line/}).waitFor();
+     await sourceConsent.focus();await sourceConsent.press("Space");
+     assert.equal(await sourceInput.isEnabled(),false);
+     assert.equal(await page.getByRole("button",{name:/revoked Line/}).count(),1);
+     assert.match(await sourceHelp.innerText(),/loaded data stays until Load fixture/);
+     await sourceConsent.press("Space");
+     await sourceInput.setInputFiles(rejectedFixture);
+     await page.waitForFunction(()=>window.__sourceRead.pending?.name==="rejected.yml");
+     await sourceConsent.focus();await sourceConsent.press("Space");
+     await page.evaluate(()=>window.__sourceRead.pending.release(true));
+     assert.equal(await page.getByText("Deferred synthetic rejection",{exact:true}).count(),0);
+     assert.equal(await page.getByText("No source loaded",{exact:true}).count(),1);
+     assert.equal(await patch.count(),0);
+     assert.equal(await sourceInput.isEnabled(),false);
+   }finally{await page.evaluate(()=>window.__sourceRead.restore());}
    await page.getByRole("checkbox",{name:"Public or authorized redacted workflow only"}).check();
    await page.locator('input[type="file"]').setInputFiles({name:"demo.yml",mimeType:"text/yaml",buffer:Buffer.from("name: Read-only\non: [push]\njobs:\n  alpha:\n    runs-on: ubuntu-latest\n    steps: [{run: echo alpha}]\n  beta:\n    needs: alpha\n    runs-on: ubuntu-latest\n    steps: [{run: echo beta}]\n")});
    await page.getByText("View only:",{exact:false}).waitFor();
