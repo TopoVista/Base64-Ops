@@ -14,7 +14,7 @@ class ChatMessage(BaseModel):
 class SessionChatRequest(BaseModel):
     slugId: str
     repoUrl: str = Field(max_length=2_048)
-    defaultBranch: str | None = "main"
+    defaultBranch: str | None = Field(default=None, max_length=256)
     message: str | None = Field(default=None, max_length=24_000)
     messages: list[Any] = Field(default_factory=list, max_length=8)
     # A CI remediation can be constrained to a file selected from server-side

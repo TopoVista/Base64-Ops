@@ -42,7 +42,7 @@ from app.services.ci_run_resolution_service import CIRunResolutionService
 from app.services.counterfactual_verification_service import CounterfactualVerificationService
 from app.services.delivery_service import DeliveryService, content_hash
 from app.services.evidence_service import EvidenceService
-from app.services.github_service import resolve_authorized_repository
+from app.services.github_service import normalize_github_repository_url, resolve_authorized_repository
 from app.services.patch_engine import PatchEngine, PatchSafetyError
 from app.services.policy_authority_service import PolicyAuthorityService
 from app.services.rag_service import RagService
@@ -220,10 +220,30 @@ def extract_prompt(payload: SessionChatRequest) -> str:
     return ""
 
 
+def assert_session_repository_binding(
+    session: dict[str, Any], repo_url: str | None, default_branch: str | None
+) -> None:
+    """Reject stale client identity; GitHub repository names are case-insensitive."""
+    if repo_url is not None:
+        requested = normalize_github_repository_url(repo_url)[2].casefold()
+        stored_url = session.get("repoUrl")
+        if not stored_url or requested != normalize_github_repository_url(stored_url)[2].casefold():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This session is already bound to a different repository.",
+            )
+    if default_branch is not None and default_branch != (session.get("defaultBranch") or "main"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This session is already bound to a different branch.",
+        )
+
+
 async def get_or_create_session(user_id: str, payload: SessionChatRequest, prompt: str) -> dict[str, Any]:
     db = get_db()
     session = await db.sessions.find_one({"userId": user_id, "slugId": payload.slugId})
     if session:
+        assert_session_repository_binding(session, payload.repoUrl, payload.defaultBranch)
         return session
     authorized_repository = await resolve_authorized_repository(user_id, payload.repoUrl)
     repo_url = authorized_repository["cloneUrl"]
@@ -267,6 +287,7 @@ async def get_or_create_session(user_id: str, payload: SessionChatRequest, promp
         # overwrite the existing session's repository binding.
         existing = await db.sessions.find_one({"userId": user_id, "slugId": payload.slugId})
         if existing:
+            assert_session_repository_binding(existing, payload.repoUrl, payload.defaultBranch)
             return existing
         raise
     return session
@@ -1600,15 +1621,12 @@ async def reindex_session(
             SessionChatRequest(
                 slugId=slug_id,
                 repoUrl=repo_url,
-                defaultBranch=default_branch or "main",
+                defaultBranch=default_branch,
             ),
             "Repository index",
         )
-    elif repo_url and repo_url != session.get("repoUrl"):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This session is already bound to a different repository.",
-        )
+    else:
+        assert_session_repository_binding(session, repo_url, default_branch)
     if get_settings().indexing_mode.lower() == "queued":
         try:
             job = await BackgroundJobService().enqueue_reindex(
