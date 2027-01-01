@@ -114,29 +114,46 @@ function assessDeploy(p,c){
   if(r.state!==(c.target.provider==="vercel"?"READY":"live")||r.repoId===null||r.revision===null)return finding("unknown","Current record lacks usable repository/revision binding");
   return (r.repoId!==c.repoId||r.revision!==c.revision)?finding("drift","Declared current target differs from repo/revision"):finding("matched","Declared current target matches repo/revision");
 }
-function assessCi(p,c){
+const checkScope=(repoId,revision,check)=>JSON.stringify([repoId,revision,identity(check)]);
+function packetLatestCi(p){
+  const latest=new Map();
+  for(const c of p.components){
+    const d=c.ci;
+    if(!d||!fresh(p,d.observedAt)||!d.complete||d.ordering!=="declared-authoritative"||d.repoId!==c.repoId||d.revision!==c.revision)continue;
+    for(const r of d.records){
+      if(r.repoId!==d.repoId||r.revision!==d.revision)continue;
+      const key=checkScope(r.repoId,r.revision,r.identity);
+      latest.set(key,Math.max(latest.get(key)??0,r.ordinal));
+    }
+  }
+  return latest;
+}
+function assessCi(p,c,packetLatest){
   const d=c.ci;
   if(!d||!fresh(p,d.observedAt)||d.repoId!==c.repoId||d.revision!==c.revision||!d.complete)return finding("unknown","Missing, stale, future, incomplete or foreign CI lookup");
   if(d.ordering!=="declared-authoritative")return finding("unknown","No uniquely comparable ordering declared for required check records");
   const result=[];
+  let missingLaterObservation=false;
   for(const req of c.requiredChecks){
     const rows=d.records.filter(r=>r.repoId===c.repoId&&r.revision===c.revision&&identity(r.identity)===identity(req));
-    if(!rows.length){result.push("incomplete");continue;}
+    const knownLatest=packetLatest.get(checkScope(c.repoId,c.revision,req))??0;
+    if(!rows.length){if(knownLatest){missingLaterObservation=true;result.push("unknown");}else result.push("incomplete");continue;}
     // Ordinals must be externally normalized across all relevant runs for this exact identity.
     // Provider run_attempt is not comparable across independent run IDs.
     if(new Set(rows.map(r=>r.ordinal)).size!==rows.length){result.push("unknown");continue;}
     const max=Math.max(...rows.map(r=>r.ordinal)), latest=rows.filter(r=>r.ordinal===max);
     if(latest.length!==1){result.push("unknown");continue;}
+    if(max<knownLatest){missingLaterObservation=true;result.push("unknown");continue;}
     result.push(latest[0].state==="success"?"matched":"incomplete");
   }
-  return finding(worst(...result),"Latest declared ordinal across comparable required checks; success-only policy");
+  return finding(worst(...result),missingLaterObservation?"Local required-check lookup omits a newer or known ordinal declared elsewhere in the packet":"Latest declared ordinal across comparable required checks; success-only policy");
 }
 // Accept serialized packet only, so callers cannot accidentally bypass validation.
 // All timestamps/lookup completeness and cross-run ordering authority are IMPORTER declarations.
 export function reviewDeclaredReleaseV2(raw){
-  const p=parseDeclaredReleaseV2(raw), observations=[];
+  const p=parseDeclaredReleaseV2(raw), observations=[], packetLatest=packetLatestCi(p);
   const components=p.components.map(c=>{
-    const deployment=assessDeploy(p,c),ci=assessCi(p,c);
+    const deployment=assessDeploy(p,c),ci=assessCi(p,c,packetLatest);
     for(const d of [c.deployment,c.ci])if(d&&fresh(p,d.observedAt))observations.push(Date.parse(d.observedAt));
     return {id:c.id,deployment,ci,status:worst(deployment.state,ci.state)};
   });
