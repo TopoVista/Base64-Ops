@@ -277,18 +277,18 @@ function ContextBar({ data }: { data: SingleSessionResponse }) {
     </div>
   );
 }
-function Overview({ data }: { data: SingleSessionResponse }) {
+export function Overview({ data }: { data: SingleSessionResponse }) {
   const s = data.commandCenter;
   const ci = s?.ci;
   const evidence = describeOverviewEvidence(s);
-  const approval = evidence.pendingApproval;
+  const approval = evidence.recordedPendingApproval;
   return (
     <>
       <PageTitle
         title="Overview"
-        description="Latest recorded repository evidence and approval requests. Live remote revision and index freshness are not verified."
+        description="Latest recorded repository evidence and approval requests. Live remote revision, index freshness and active approval status are not verified."
       />
-      <div className="grid gap-4 p-6 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 p-4 sm:p-6 xl:grid-cols-3">
         <Panel title="Recorded repository" icon={CheckCircle2}>
           <dl className="space-y-2 text-sm">
             <div className="flex justify-between gap-3">
@@ -334,19 +334,21 @@ function Overview({ data }: { data: SingleSessionResponse }) {
             <Empty>Run an investigation to create a traceable diagnosis.</Empty>
           )}
         </Panel>
-        <Panel title="Pending approval" icon={ShieldCheck}>
+        <Panel title="Approval evidence" icon={ShieldCheck}>
           {approval ? (
             <>
               <p className="break-words text-sm font-medium">{approval.summary}</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">Pending in the recorded session. Review the exact request before deciding.</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                Recorded request marked pending. Active approval status is not verified. This stored request may be outdated.
+              </p>
               <p className="mt-2 text-sm text-muted-foreground">
-                Risk: {approval.riskLevel ?? "approval required"}
+                Recorded risk: {approval.riskLevel ?? "approval required"}
               </p>
               <Link
                 className="mt-3 inline-block text-sm text-primary hover:underline"
-                to={`/session/${data.session.slugId}/changes`}
+                to={`/session/${data.session.slugId}/history`}
               >
-                Review exact change
+                View recorded run history
               </Link>
             </>
           ) : (

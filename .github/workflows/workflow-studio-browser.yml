@@ -6,6 +6,9 @@ on:
       - "client/src/pages/workflow-studio/**"
       - "client/scripts/check-dependency-plan-browser.mjs"
       - "client/src/pages/incidents/**"
+      - "client/src/pages/session/index.tsx"
+      - "client/src/pages/session/overview-evidence.ts"
+      - "client/scripts/check-overview-browser.mjs"
       - "client/qa/**"
       - "client/scripts/check-recovery-brief-browser.mjs"
       - "backend/app/services/recovery_brief_service.py"
@@ -99,6 +102,7 @@ jobs:
           done
           curl --fail --silent --max-time 2 http://127.0.0.1:4174/qa/recovery.html >/dev/null
           node scripts/check-recovery-brief-browser.mjs
+          node scripts/check-overview-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

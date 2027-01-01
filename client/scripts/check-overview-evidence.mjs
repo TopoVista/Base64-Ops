@@ -28,21 +28,21 @@ test("historical fixed or unverified findings remain historical", () => {
 });
 test("recorded awaiting approval is not a pending request if all requests are terminal", () => {
   const result = describeOverviewEvidence(snapshot({approvals: [{status: "approved"},{status: "invalidated"}]}));
-  assert.equal(result.pendingApproval, undefined);
-  assert.match(result.approvalMismatch, /no pending request/);
-  assert.match(result.approvalEmptyLabel, /No pending approval request in this snapshot/);
+  assert.equal(result.recordedPendingApproval, undefined);
+  assert.match(result.approvalMismatch, /no pending request is recorded/);
+  assert.match(result.approvalEmptyLabel, /No pending approval request recorded in this snapshot/);
 });
 test("missing or incomplete approval list does not become a negative assertion", () => {
   const result = describeOverviewEvidence(snapshot({approvals: undefined}));
-  assert.match(result.approvalEmptyLabel, /unknown/);
-  assert.match(result.approvalMismatch, /unknown/);
-  assert.match(describeOverviewEvidence(snapshot({approvals: [{}]})).approvalEmptyLabel, /unknown/);
+  assert.match(result.approvalEmptyLabel, /not verified/);
+  assert.match(result.approvalMismatch, /not verified/);
+  assert.match(describeOverviewEvidence(snapshot({approvals: [{}]})).approvalEmptyLabel, /not verified/);
 });
-test("genuine pending approval remains visible for any investigation result", () => {
+test("recorded pending approval remains visible but does not establish active status for any investigation result", () => {
   const pending = {status: "pending", summary: "Review exact diff"};
   for (const status of ["awaiting_approval", "complete", "failed"]) {
     const result = describeOverviewEvidence(snapshot({investigation: {status}, approvals: [{status: "approved"}, pending]}));
-    assert.equal(result.pendingApproval, pending);
+    assert.equal(result.recordedPendingApproval, pending);
     assert.equal(result.approvalMismatch, null);
   }
 });
@@ -55,6 +55,10 @@ test("Overview wires historical claims and pending link into the rendered entry 
   assert.doesNotMatch(overview, /Current status:/);
   assert.match(overview, /evidence\.approvalMismatch/);
   assert.match(overview, /evidence\.approvalEmptyLabel/);
-  assert.match(overview, /Review exact change/);
+  assert.match(overview, /Recorded request marked pending/);
+  assert.match(overview, / Active approval status is not verified/);
+  assert.match(overview, /View recorded run history/);
+  assert.doesNotMatch(overview, /Review exact change|\/changes\x60/);
+  assert.match(overview, /grid-cols-1/);
   assert.match(overview, /break-words/);
 });
