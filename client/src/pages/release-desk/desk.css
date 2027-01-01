@@ -32,3 +32,10 @@
 .desk-filter{display:flex;gap:.75rem;flex-wrap:wrap;padding:0 1rem .8rem;font-size:.78rem}
 .desk-filter label{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap}.desk-main select,.desk-provider input{border:1px solid var(--border);background:var(--background);border-radius:.25rem;color:var(--foreground);padding:.5rem;font-size:.8rem;max-width:100%}
 .desk-provider{margin-top:.9rem}.desk-provider>.desk-muted{margin-top:.5rem}.desk-provider select,.desk-provider input{width:100%}.desk-provider>button{margin-top:.65rem}.desk-provider-record{border-top:1px solid var(--border);margin-top:.8rem;padding-top:.8rem;font-size:.8rem;overflow-wrap:anywhere}.desk-no-results{padding:1rem}
+.desk-pilot .desk-header,.desk-pilot .desk-import,.desk-pilot .desk-pilot-results{min-width:0}
+.desk-pilot .desk-header button,.desk-pilot .desk-actions button,.desk-pilot .desk-import-controls button{min-height:44px;white-space:normal;height:auto}
+.desk-pilot .desk-pilot-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;background:transparent;border:none}
+.desk-pilot .desk-register-intro{grid-column:1/-1;border-bottom:1px solid var(--border);padding-inline:0}
+.desk-pilot .desk-pilot-item{overflow-wrap:anywhere}
+.desk-pilot .desk-pilot-item>p{margin-top:1rem}
+@media(max-width:850px){.desk-pilot .desk-pilot-results{grid-template-columns:minmax(0,1fr)}}

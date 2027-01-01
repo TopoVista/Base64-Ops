@@ -6,6 +6,7 @@ import { MAX_PACKET_BYTES, SAMPLE_PACKET, adaptProviderReceipt, attachProviderEv
 import type { ReleasePacket, ServiceReview, ProviderKind, ProviderEvidence } from "./model";
 import { Link } from "react-router-dom";
 import "./desk.css";
+import { ReleaseEvidencePilot } from "./evidence-pilot";
 const labels={matched:"Matched",different:"Different revision",declared_hold:"Declared hold",unknown:"Unknown",ready:"Ready",degraded:"Degraded",unreachable:"Unreachable"} as const;
 const displayTime=(stamp:string)=>new Date(stamp).toISOString().replace("T"," ").replace(".000Z"," UTC");
 function Status({value}:{value:keyof typeof labels}){return <span className="desk-status" data-status={value}><i aria-hidden="true" />{labels[value]}</span>}
@@ -18,7 +19,7 @@ function ServiceDetail({row}:{row:ServiceReview}){
   {s.hold?<div className="desk-inspector-section"><h3>Imported hold declaration</h3><p>{s.hold.reason}</p><dl><dt>Declared revision</dt><dd><code>{s.hold.revision}</code></dd><dt>Valid until</dt><dd>{displayTime(s.hold.until)}</dd></dl><p className="desk-muted">A hold is a recorded intent, not an authorization to deploy.</p></div>:null}
  </section>
 }
-export default function ReleaseDesk(){
+function ReleaseDeskV1({openPilot}:{openPilot:()=>void}){
  const [text,setText]=useState("");const [packet,setPacket]=useState<ReleasePacket|null>(null);const [error,setError]=useState("");const [selected,setSelected]=useState("");const [showImport,setShowImport]=useState(true);const [sample,setSample]=useState(false);const [reading,setReading]=useState(false);const file=useRef<HTMLInputElement>(null);
  const [providerEvidence,setProviderEvidence]=useState<ProviderEvidence[]>([]);
  const [provider,setProvider]=useState<ProviderKind>("vercel");const [rawReceipt,setRawReceipt]=useState("");const [capturedAt,setCapturedAt]=useState("");const [receiptError,setReceiptError]=useState("");
@@ -31,7 +32,7 @@ export default function ReleaseDesk(){
  const clear=()=>{setProviderEvidence([]);setRawReceipt("");setReceiptError("");setPacket(null);setText("");setError("");setSample(false);setShowImport(true);setSelected("");};
  const exportPacket=(inputOnly=false)=>{if(!packet)return;const blob=new Blob([JSON.stringify(inputOnly?packet:{...makeReviewExport(packet),providerEvidence},null,inputOnly?0:2)],{type:"application/json"});const href=URL.createObjectURL(blob);const a=document.createElement("a");a.href=href;a.download=inputOnly?"base64-release-input.json":"base64-release-review.json";a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);};
  return <main className="desk-main">
-  <header className="desk-header"><div><h1>Release reconciliation</h1><p>Compare each service’s intended revision with imported deployment and runtime receipts. Nothing is deployed or checked externally.</p></div><div className="desk-actions">{packet?<><Button variant="outline" onClick={()=>setShowImport(v=>!v)}>{showImport?"Hide import":"Import another packet"}</Button><Button onClick={()=>exportPacket()}><Download size={16}/> Export review</Button><Button variant="outline" onClick={()=>exportPacket(true)}> Save reimportable packet</Button></>:null}</div></header>
+  <header className="desk-header"><div><h1>Release reconciliation</h1><p>Compare each service’s intended revision with imported deployment and runtime receipts. Nothing is deployed or checked externally.</p></div><div className="desk-actions"><Button variant="outline" disabled={reading} onClick={openPilot}>Open declared evidence v2 (clears v1)</Button>{packet?<><Button variant="outline" onClick={()=>setShowImport(v=>!v)}>{showImport?"Hide import":"Import another packet"}</Button><Button onClick={()=>exportPacket()}><Download size={16}/> Export review</Button><Button variant="outline" onClick={()=>exportPacket(true)}> Save reimportable packet</Button></>:null}</div></header>
   <div className="desk-body">
    {showImport?<section className="desk-import" aria-labelledby="import-heading"><div className="desk-import-title"><FileInput size={22} aria-hidden="true"/><div><h2 id="import-heading">Import a release packet</h2><p>Local browser review. Schema v1 · up to 50 services · 64 KiB maximum. Do not include secrets, logs or personal data.</p></div></div>
     <div className="desk-import-controls"><input ref={file} className="sr-only" type="file" accept=".json,application/json" aria-label="Upload JSON packet" disabled={reading} onChange={e=>void importFile(e.target.files?.[0])}/><Button variant="outline" disabled={reading} onClick={()=>file.current?.click()}><Upload size={16}/>{reading?"Reading file…":"Choose JSON file"}</Button><Button variant="ghost" disabled={reading} onClick={()=>load(SAMPLE_PACKET,true)}><FileText size={16}/> Open synthetic sample</Button></div>
@@ -49,4 +50,9 @@ export default function ReleaseDesk(){
    <footer className="desk-footer">This desk stays in your browser. Refreshing or closing it clears the packet; exports are user-controlled.</footer>
   </div>
  </main>
+}
+
+export default function ReleaseDesk(){
+ const [pilot,setPilot]=useState(false);
+ return pilot?<ReleaseEvidencePilot close={()=>setPilot(false)}/>:<ReleaseDeskV1 openPilot={()=>setPilot(true)}/>;
 }
