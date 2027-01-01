@@ -9,7 +9,9 @@ import pytest
 import yaml
 
 from app.services.candidate_workflow_proposal import (
-    TARGET, CandidateWorkflowUnavailable, compile_node_verification,
+    TARGET,
+    CandidateWorkflowUnavailable,
+    compile_node_verification,
 )
 
 SOURCE = ".github/workflows/build.yml"
@@ -27,8 +29,7 @@ def fixture(root: Path, *, command: str = "npm run build", extra: str = "", dire
         "name: Node CI\non: [pull_request]\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
         "    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n"
         f"      - run: |\n          cd {directory}\n          npm ci\n"
-        f"      - run: |\n          cd {directory}\n          {command}\n"
-        + extra
+        f"      - run: |\n          cd {directory}\n          {command}\n" + extra
     ).encode()
     (root / SOURCE).write_bytes(source)
     (root / directory / "package.json").write_text(json.dumps({"scripts": {"build": "vite build"}}))
@@ -43,13 +44,38 @@ def fixture(root: Path, *, command: str = "npm run build", extra: str = "", dire
     return sha, digest
 
 
-def compile_source(root, sha, digest, *, owner="a", session="s-a", evidence_owner=None, evidence_session=None, repository="https://github.com/example/synthetic.git"):
+def compile_source(
+    root,
+    sha,
+    digest,
+    *,
+    owner="a",
+    session="s-a",
+    evidence_owner=None,
+    evidence_session=None,
+    repository="https://github.com/example/synthetic.git",
+):
     return compile_node_verification(
-        repo_path=root, owner_id=owner, session_id=session, repository_id=repository,
-        base_sha=sha, workflow_path=SOURCE, job_id="build", expected_workflow_sha256=digest,
-        evidence=[{"id": "synthetic-evidence", "userId": evidence_owner or owner,
-                   "sessionId": evidence_session or session, "repositoryId": repository,
-                   "commitSha": sha, "path": SOURCE, "sourceType": "repo_file", "metadata":{"state":"current"}}],
+        repo_path=root,
+        owner_id=owner,
+        session_id=session,
+        repository_id=repository,
+        base_sha=sha,
+        workflow_path=SOURCE,
+        job_id="build",
+        expected_workflow_sha256=digest,
+        evidence=[
+            {
+                "id": "synthetic-evidence",
+                "userId": evidence_owner or owner,
+                "sessionId": evidence_session or session,
+                "repositoryId": repository,
+                "commitSha": sha,
+                "path": SOURCE,
+                "sourceType": "repo_file",
+                "metadata": {"state": "current"},
+            }
+        ],
     )
 
 
@@ -84,17 +110,22 @@ def test_owner_session_scope_and_stale_source_fail_closed(tmp_path):
     sha_a, hash_a = fixture(a)
     sha_b, hash_b = fixture(b, directory="other")
     with pytest.raises(CandidateWorkflowUnavailable, match="owner-scoped"):
-        compile_source(a, sha_a, hash_a, owner="b", session="s-b", evidence_owner="a", evidence_session="s-a")
+        compile_source(
+            a, sha_a, hash_a, owner="b", session="s-b", evidence_owner="a", evidence_session="s-a"
+        )
     with pytest.raises(CandidateWorkflowUnavailable, match="revision changed"):
         compile_source(b, sha_a, hash_a, owner="b", session="s-b")
     with pytest.raises(CandidateWorkflowUnavailable, match="source hash changed"):
         compile_source(b, sha_b, hash_a, owner="b", session="s-b")
     result = compile_source(b, sha_b, hash_b, owner="b", session="s-b")
-    assert "working-directory: \"other\"" in result["proposal"]["edits"][0]["proposed_content"]
+    assert 'working-directory: "other"' in result["proposal"]["edits"][0]["proposed_content"]
     assert result["owner_id"] == "b"
 
 
-@pytest.mark.parametrize("command", ["npm run deploy", "npm run build && curl example.test", "npm run build -- --unknown"])
+@pytest.mark.parametrize(
+    "command",
+    ["npm run deploy", "npm run build && curl example.test", "npm run build -- --unknown"],
+)
 def test_unknown_commands_are_not_translated_or_executed(tmp_path, command):
     root = tmp_path / "repo"
     sha, digest = fixture(root, command=command)
@@ -108,7 +139,10 @@ def test_worktree_edit_does_not_change_pinned_source_and_existing_target_refused
     sha, digest = fixture(root)
     original = compile_source(root, sha, digest)
     (root / SOURCE).write_text("not the committed workflow")
-    assert compile_source(root, sha, digest)["proposed_content_sha256"] == original["proposed_content_sha256"]
+    assert (
+        compile_source(root, sha, digest)["proposed_content_sha256"]
+        == original["proposed_content_sha256"]
+    )
     (root / TARGET).write_text("existing unrelated local workflow")
     with pytest.raises(CandidateWorkflowUnavailable, match="already exists"):
         compile_source(root, sha, digest)
@@ -138,13 +172,19 @@ def test_generated_yaml_is_real_high_risk_create_plan_without_delivery(tmp_path)
     result = compile_source(root, sha, digest)
     typed = PatchProposal.model_validate(result["proposal"])
     plan, _ = PatchEngine().build_delivery_plan(
-        proposal=typed, user_id="a", session_id="s-a", run_id="synthetic",
-        repository_id="https://github.com/example/synthetic.git", base_branch="main",
-        base_sha=sha, repo_path=root,
-        evidence=[{"id":"synthetic-evidence","path":SOURCE}], repo_map={"ci":[SOURCE]},
+        proposal=typed,
+        user_id="a",
+        session_id="s-a",
+        run_id="synthetic",
+        repository_id="https://github.com/example/synthetic.git",
+        base_branch="main",
+        base_sha=sha,
+        repo_path=root,
+        evidence=[{"id": "synthetic-evidence", "path": SOURCE}],
+        repo_map={"ci": [SOURCE]},
     )
     assert plan.base_sha == sha and plan.risk_level == "high"
     assert len(plan.files) == 1 and plan.files[0].change_type == "create"
     assert plan.files[0].proposed_hash == result["proposed_content_sha256"]
     assert not (root / TARGET).exists()
-    assert not git(root,"status","--porcelain")
+    assert not git(root, "status", "--porcelain")
