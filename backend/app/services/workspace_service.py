@@ -74,10 +74,27 @@ class WorkspaceService:
         )
         return ready, repo_name
 
+    async def read_existing_workspace(
+        self, user_id: str, slug_id: str, repo_url: str,
+    ) -> tuple[Path, str]:
+        """Read-only lookup: never obtain a token, clone, fetch or create directories."""
+        _owner, _repository, canonical_repo_url = normalize_github_repository_url(repo_url)
+        path = workspace_path(user_id, slug_id)
+        repo_name = repo_name_from_url(canonical_repo_url)
+        if repo_name in {".", ".."}:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid repository workspace name")
+        ready = await asyncio.to_thread(self._existing_checkout, path, repo_name, canonical_repo_url, True)
+        if ready is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Local repository checkout unavailable. Prepare or reindex the repository in its session first.",
+            )
+        return ready, repo_name
+
     def _contained(self, path: Path, parent: Path) -> bool:
         return not path.is_symlink() and path.resolve() == parent.resolve() / path.name
 
-    def _checkout_state(self, path: Path, parent: Path, canonical_url: str) -> str:
+    def _checkout_state(self, path: Path, parent: Path, canonical_url: str, local_only: bool = False) -> str:
         if not self._contained(path, parent):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Workspace path could not be verified")
         if not path.exists():
@@ -85,11 +102,11 @@ class WorkspaceService:
         git_dir = path / ".git"
         if not git_dir.is_dir() or not self._contained(git_dir, path):
             return "incomplete"
-        root = self._run(["git", "rev-parse", "--show-toplevel"], cwd=path)
+        root = self._run(["git", "rev-parse", "--show-toplevel"], cwd=path, local_only=local_only)
         if not root["success"] or Path(root["output"]).resolve() != path.resolve():
             return "incomplete"
         # Inspect identity without printing the possibly credential-bearing remote.
-        remote = self._run(["git", "config", "--get", "remote.origin.url"], cwd=path)
+        remote = self._run(["git", "config", "--get", "remote.origin.url"], cwd=path, local_only=local_only)
         if not remote["success"]:
             return "incomplete"
         try:
@@ -108,18 +125,20 @@ class WorkspaceService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Workspace repository identity does not match",
             )
-        head = self._run(["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=path)
+        head = self._run(["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=path, local_only=local_only)
         return "ready" if head["success"] and re.fullmatch(r"[0-9a-f]{40}", head["output"].strip()) else "incomplete"
 
-    def _existing_checkout(self, path: Path, repo_name: str, canonical_url: str) -> Path | None:
+    def _existing_checkout(
+        self, path: Path, repo_name: str, canonical_url: str, local_only: bool = False,
+    ) -> Path | None:
         # Preserve legacy partial checkouts. A new, separate ready slot is used
         # only when the original is incomplete, never when identity mismatches.
         legacy = path / repo_name
-        legacy_state = self._checkout_state(legacy, path, canonical_url)
+        legacy_state = self._checkout_state(legacy, path, canonical_url, local_only)
         if legacy_state == "ready":
             return legacy
         recovered = path / f".base64-ready-{repo_name}"
-        recovery_state = self._checkout_state(recovered, path, canonical_url)
+        recovery_state = self._checkout_state(recovered, path, canonical_url, local_only)
         if recovery_state == "ready":
             return recovered
         if recovery_state != "missing":
@@ -548,6 +567,7 @@ class WorkspaceService:
         cwd: Path,
         timeout: int = 120,
         hide_token: str | None = None,
+        local_only: bool = False,
     ) -> dict[str, Any]:
         if shutil.which(args[0]) is None:
             return {"success": False, "output": f"{args[0]} is not installed", "exitCode": 127}
@@ -558,6 +578,8 @@ class WorkspaceService:
             capture_output=True,
             timeout=timeout,
             check=False,
+            **({"env": {**os.environ, "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1",
+                         "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}} if local_only else {}),
         )
         output = (completed.stdout + completed.stderr).strip()
         if hide_token:

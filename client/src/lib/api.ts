@@ -3,6 +3,7 @@ import type { AuthResponse } from "@/types/auth.type";
 import API from "./axios-client";
 import { getAccessToken } from "./axios-client";
 import { BASE_API_URL } from "./env";
+import { requestWorkflowSnapshot, type WorkflowScope } from "../pages/session/workflow-snapshot-auth";
 import type {
   ApprovalRequest,
   AgentMessage,
@@ -394,21 +395,17 @@ export const getSessionCodeFiles = async (
   return response.data;
 };
 
-export const getSessionWorkflowInventory = async (slugId:string): Promise<unknown> => {
-  const response = await API.get(`/session/${encodeURIComponent(slugId)}/code/workflow-snapshots`);
-  return response.data;
-};
+export const getSessionWorkflowInventory = async (scope:WorkflowScope,getToken:()=>Promise<string|null>): Promise<unknown> =>
+  requestWorkflowSnapshot(BASE_API_URL,scope,getToken,"workflow-snapshots");
 
 export const getSessionWorkflowSnapshot = async (
-  slugId:string,
+  scope:WorkflowScope,
+  getToken:()=>Promise<string|null>,
   inventory:{headSha:string;branch:string},
   entry:{path:string;blobSha:string},
-): Promise<unknown> => {
-  const response = await API.get(`/session/${encodeURIComponent(slugId)}/code/workflow-snapshot`, {
-    params:{sha:inventory.headSha,branch:inventory.branch,path:entry.path,blob:entry.blobSha},
-  });
-  return response.data;
-};
+): Promise<unknown> => requestWorkflowSnapshot(BASE_API_URL,scope,getToken,"workflow-snapshot",new URLSearchParams({
+  sha:inventory.headSha,branch:inventory.branch,path:entry.path,blob:entry.blobSha
+}));
 
 export const getSessionRecentCommits = async (
   slugId: string,

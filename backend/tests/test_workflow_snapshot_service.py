@@ -87,3 +87,73 @@ def test_session_ownership_precedes_workspace_read(monkeypatch, repo):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(svc.list_workflow_snapshots("owner-b", "session-a"))
     assert exc.value.status_code == 404
+
+
+def test_missing_and_evicted_checkout_never_prepares_or_obtains_token(monkeypatch, tmp_path, repo):
+    from app.services import workspace_service as ws
+
+    class FakeSessions:
+        async def find_one(self, query):
+            assert query == {"userId": "owner-a", "slugId": "shared-slug"}
+            return {"repoUrl": "https://github.com/example/repo", "defaultBranch": "main", "branchName": "agent/work"}
+
+    class FakeDB:
+        sessions = FakeSessions()
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("GET must not prepare, clone, publish, fetch or obtain GitHub authorization")
+
+    monkeypatch.setattr(svc, "get_db", lambda: FakeDB())
+    monkeypatch.setattr(ws, "workspace_path", lambda *_: tmp_path / "not-present")
+    monkeypatch.setattr(ws, "get_github_access_token", forbidden)
+    monkeypatch.setattr(ws.WorkspaceService, "_publish_checkout", forbidden)
+    monkeypatch.setattr(ws.WorkspaceService, "ensure_workspace", forbidden)
+
+    for read in (lambda: svc.list_workflow_snapshots("owner-a", "shared-slug"),
+                 lambda: svc.read_workflow_snapshot("owner-a", "shared-slug", "a"*40, "main",
+                                                    ".github/workflows/ci.yml", "b"*40)):
+        with pytest.raises(HTTPException, match="checkout unavailable") as error:
+            asyncio.run(read())
+        assert error.value.status_code == 409
+    assert not (tmp_path / "not-present").exists()
+
+
+def test_actual_checkout_bound_to_owner_repo_branch_and_revision(monkeypatch, tmp_path, repo):
+    from app.services import workspace_service as ws
+
+    owner_workspace = tmp_path / "owned"
+    owner_workspace.mkdir()
+    checkout = owner_workspace / "repo"
+    subprocess.run(["git", "clone", "--no-hardlinks", str(repo), str(checkout)], check=True, capture_output=True)
+    git(checkout, "remote", "set-url", "origin", "https://github.com/example/repo")
+
+    class FakeSessions:
+        async def find_one(self, query):
+            if query != {"userId": "owner-a", "slugId": "shared-slug"}:
+                return None
+            return {"repoUrl": "https://github.com/example/repo", "defaultBranch": "main", "branchName": "agent/work"}
+
+    class FakeDB:
+        sessions = FakeSessions()
+
+    monkeypatch.setattr(svc, "get_db", lambda: FakeDB())
+    monkeypatch.setattr(ws, "workspace_path", lambda *_: owner_workspace)
+    monkeypatch.setattr(ws, "get_github_access_token", lambda *_: pytest.fail("Provider access forbidden"))
+    inventory = asyncio.run(svc.list_workflow_snapshots("owner-a", "shared-slug"))
+    assert inventory["sessionOwnerId"] == "owner-a"
+    assert inventory["slugId"] == "shared-slug"
+    assert inventory["branch"] == "main"
+    path = ".github/workflows/ci.yml"
+    blob = next(item["blobSha"] for item in inventory["workflows"] if item["path"] == path)
+    snapshot = asyncio.run(svc.read_workflow_snapshot(
+        "owner-a", "shared-slug", inventory["headSha"], "main", path, blob,
+    ))
+    assert snapshot["sessionOwnerId"] == "owner-a"
+    assert snapshot["slugId"] == "shared-slug"
+    git(checkout, "checkout", "-b", "unrelated")
+    with pytest.raises(HTTPException, match="not part of this session"):
+        asyncio.run(svc.list_workflow_snapshots("owner-a", "shared-slug"))
+    with pytest.raises(HTTPException, match="not part of this session"):
+        asyncio.run(svc.read_workflow_snapshot("owner-a", "shared-slug", inventory["headSha"], "unrelated", path, blob))
+    with pytest.raises(HTTPException, match="revision changed"):
+        asyncio.run(svc.read_workflow_snapshot("owner-a", "shared-slug", inventory["headSha"], "main", path, blob))

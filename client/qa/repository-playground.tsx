@@ -14,12 +14,18 @@ const deferred=new Map<string,()=>void>();
 Object.defineProperty(window,"releaseWorkflowFixture",{value:(id:string)=>{const run=deferred.get(id);if(run){deferred.delete(id);run();}}});
 const path=".github/workflows/ci.yml";
 const transport:RepositoryWorkflowTransport={
- inventory:async id=>({repository:`example/repo-${id}`,headSha:id.repeat(40),branch:"main",workflows:[{path,blobSha:id.repeat(40)}],truncated:false}),
- snapshot:async(id,inventory,entry)=>{
-  if(id==="a")await new Promise<void>(resolve=>deferred.set(id,resolve));
-  const content=samples[id as "a"|"b"];
-  return {repository:inventory.repository,headSha:inventory.headSha,branch:inventory.branch,path:entry.path,blobSha:entry.blobSha,content,sha256:await digest(content)};
+ inventory:async scope=>{const id=scope.slugId;return {accountId:scope.accountId,sessionOwnerId:scope.sessionOwnerId,slugId:id,repository:`example/repo-${id}`,headSha:id.repeat(40),branch:"main",workflows:[{path,blobSha:id.repeat(40)}],truncated:false}},
+ snapshot:async(scope,_token,inventory,entry)=>{
+  const id=scope.slugId;
+  if(id==="a"&&scope.accountId==="synthetic-clerk")await new Promise<void>(resolve=>deferred.set(id,resolve));
+  const content=scope.accountId==="synthetic-other"?samples.b:samples[id as "a"|"b"];
+  return {accountId:scope.accountId,sessionOwnerId:scope.sessionOwnerId,slugId:id,repository:inventory.repository,headSha:inventory.headSha,branch:inventory.branch,path:entry.path,blobSha:entry.blobSha,content,sha256:await digest(content)};
  }
 };
-function Fixture(){const[id,setId]=useState<"a"|"b">("a");return <><p>Synthetic local fixture; no provider access.</p><button onClick={()=>setId("a")}>Repository A</button> <button onClick={()=>setId("b")}>Repository B</button><RepositoryWorkflowPlayground key={id} session={make(id)} transport={transport}/></>}
+function Fixture(){
+ const[id,setId]=useState<"a"|"b">("a"),[other,setOther]=useState(false);
+ const accountId=other?"synthetic-other":"synthetic-clerk";
+ const session={...make(id),userId:other?"synthetic-owner-b":"synthetic"};
+ return <><p>Synthetic local fixture; no provider access.</p><button onClick={()=>setId("a")}>Repository A</button> <button onClick={()=>setId("b")}>Repository B</button> <button onClick={()=>setOther(!other)}>Switch account</button><RepositoryWorkflowPlayground key={accountId+id} session={session} accountId={accountId} getToken={async()=>null} transport={transport}/></>
+}
 createRoot(document.getElementById("root")!).render(<Fixture/>);

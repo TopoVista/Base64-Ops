@@ -47,3 +47,24 @@ assert.equal(recoveryLoaded.snapshot.content,retrySource);
 assert.throws(()=>previewRetry(loaded,{job:"lint",step:0},1),/not eligible/);
 assert.deepEqual(eligibleRetrySteps(readOnly),[]);
 console.log("Bounded install recovery exact patch, one retry, unsupported and original source preservation passed.");
+
+const {requestWorkflowSnapshot}=await import("../src/pages/session/workflow-snapshot-auth.ts");
+const scope={accountId:"clerk-a",sessionOwnerId:"owner-a",slugId:"same-slug",branches:["main","agent/work"]};
+const jwt=subject=>"header."+Buffer.from(JSON.stringify({sub:subject})).toString("base64url")+".signature";
+const bound={...snapshot,...scope,branch:"main"};
+let calls=0;
+const respond=async(_url,opts)=>{
+ calls++;assert.equal(opts.credentials,"omit");assert.equal(opts.cache,"no-store");
+ assert.equal(opts.headers.Authorization,"Bearer "+jwt("clerk-a"));
+ return new Response(JSON.stringify(bound));
+};
+assert.equal((await requestWorkflowSnapshot("https://api.invalid",scope,async()=>jwt("clerk-a"),"workflow-snapshots",undefined,respond)).sessionOwnerId,"owner-a");
+let release;
+const delayed=requestWorkflowSnapshot("https://api.invalid",scope,()=>new Promise(resolve=>{release=resolve}),"workflow-snapshots",undefined,respond);
+release(jwt("clerk-b"));
+await assert.rejects(delayed,/account changed/);
+assert.equal(calls,1);
+for(const change of [{accountId:"clerk-b"},{sessionOwnerId:"owner-b"},{slugId:"another"},{branch:"unrelated"}]){
+ await assert.rejects(requestWorkflowSnapshot("https://api.invalid",scope,async()=>jwt("clerk-a"),"workflow-snapshot",undefined,async()=>new Response(JSON.stringify({...bound,...change}))),/account or expected branch changed/);
+}
+console.log("Owner/token race, same-slug tenant mismatch and expected branch validation passed.");

@@ -521,7 +521,7 @@ function PipelinesLegacy({ data }: { data: SingleSessionResponse }) {
 }
 
 function Pipelines({ data }: { data: SingleSessionResponse }) {
-  const {userId: playgroundOwner}=useAuth();
+  const {userId: playgroundOwner,getToken:playgroundToken}=useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -581,7 +581,7 @@ function Pipelines({ data }: { data: SingleSessionResponse }) {
           </button>
         </div>
       </div>
-      {playgroundOwner&&<RepositoryWorkflowPlayground key={JSON.stringify([playgroundOwner,data.session.userId,data.session.slugId,data.session.repoUrl,data.session.branchName])} session={data.session}/>}
+      {playgroundOwner&&<RepositoryWorkflowPlayground key={JSON.stringify([playgroundOwner,data.session.userId,data.session.slugId,data.session.repoUrl,data.session.branchName,data.session.defaultBranch])} session={data.session} accountId={playgroundOwner} getToken={playgroundToken}/>}
       <PipelinesLegacy data={data} />
     </>
   );

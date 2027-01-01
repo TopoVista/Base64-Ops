@@ -2,10 +2,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowDownToLine, GitBranch, GitCompare, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import type { SessionRecord } from "@/types/session.type";
 import { getSessionWorkflowInventory, getSessionWorkflowSnapshot } from "@/lib/api";
+import {assertWorkflowScope,type WorkflowScope} from "./workflow-snapshot-auth";
 import { eligibleRetrySteps, loadSnapshot, previewDependency, previewRetry, repositorySlug, verifyInventory, type Inventory, type Loaded, type Proposal, type WorkflowEntry } from "./repository-workflow-playground";
 import type { Graph } from "../workflow-studio/source-graph";
 
-const message="The stored workflow could not be loaded or its identity could not be verified. Reload the workflow list; no source was changed.";
+const message="The stored workflow could not be loaded or its identity could not be verified. If the local checkout is unavailable, prepare or reindex the repository from its session first. Otherwise reload the workflow list; no source was changed.";
 function Canvas({ graph, selected, onSelect }: {graph:Graph;selected:string;onSelect:(id:string)=>void}) {
  const [nodeWidth,nodeHeight,dx,dy]=[184,76,232,108];
  const width=graph.layers.length*dx+24, height=Math.max(...graph.layers.map(x=>x.length))*dy+36;
@@ -22,14 +23,15 @@ function Canvas({ graph, selected, onSelect }: {graph:Graph;selected:string;onSe
  </div>;
 }
 export type RepositoryWorkflowTransport={
- inventory:(slugId:string)=>Promise<unknown>;
- snapshot:(slugId:string,inventory:Inventory,entry:WorkflowEntry)=>Promise<unknown>;
+ inventory:(scope:WorkflowScope,getToken:()=>Promise<string|null>)=>Promise<unknown>;
+ snapshot:(scope:WorkflowScope,getToken:()=>Promise<string|null>,inventory:Inventory,entry:WorkflowEntry)=>Promise<unknown>;
 };
 const productionTransport:RepositoryWorkflowTransport={inventory:getSessionWorkflowInventory,snapshot:getSessionWorkflowSnapshot};
-export function RepositoryWorkflowPlayground({session,transport=productionTransport}:{session:SessionRecord;transport?:RepositoryWorkflowTransport}) {
+export function RepositoryWorkflowPlayground({session,accountId,getToken,transport=productionTransport}:{session:SessionRecord;accountId:string;getToken:()=>Promise<string|null>;transport?:RepositoryWorkflowTransport}) {
  // Parent keys this component by user/session/repository/branch. No source
  // goes into navigation state, query cache, storage or the public simulator.
  const generation=useRef(0);
+ const scope:WorkflowScope={accountId,sessionOwnerId:session.userId,slugId:session.slugId,branches:[session.defaultBranch,session.branchName].filter((b):b is string=>!!b)};
  const [inventory,setInventory]=useState<Inventory|null>(null);
  const [loaded,setLoaded]=useState<Loaded|null>(null);
  const [selected,setSelected]=useState("");
@@ -41,11 +43,11 @@ export function RepositoryWorkflowPlayground({session,transport=productionTransp
  useLayoutEffect(()=>()=>{generation.current++;},[]);
  const clear=()=>{setLoaded(null);setSelected("");setFrom("");setProposal(null);setAck(false);setError("");};
  const start=async()=>{const ticket=++generation.current;clear();setInventory(null);setBusy(true);
-  try{const repo=repositorySlug(session.repoUrl);const data=verifyInventory(await transport.inventory(session.slugId),repo);if(ticket===generation.current)setInventory(data);}
+  try{const repo=repositorySlug(session.repoUrl);const result=await transport.inventory(scope,getToken);assertWorkflowScope(result,scope);const data=verifyInventory(result,repo);if(ticket===generation.current)setInventory(data);}
   catch{if(ticket===generation.current)setError(message);}finally{if(ticket===generation.current)setBusy(false);}
  };
  const choose=async(entry:WorkflowEntry)=>{if(!inventory)return;const ticket=++generation.current;clear();setBusy(true);
-  try{const result=await loadSnapshot(await transport.snapshot(session.slugId,inventory,entry),inventory,entry);if(ticket!==generation.current)return;setLoaded(result);setSelected(result.graph.jobs[0]?.id??"");setFrom(result.graph.jobs[1]?.id??"");}
+  try{const response=await transport.snapshot(scope,getToken,inventory,entry);assertWorkflowScope(response,scope);const result=await loadSnapshot(response,inventory,entry);if(ticket!==generation.current)return;setLoaded(result);setSelected(result.graph.jobs[0]?.id??"");setFrom(result.graph.jobs[1]?.id??"");}
   catch{if(ticket===generation.current)setError(message);}finally{if(ticket===generation.current)setBusy(false);}
  };
  const select=(id:string)=>{setSelected(id);setProposal(null);setAck(false);setError("");};

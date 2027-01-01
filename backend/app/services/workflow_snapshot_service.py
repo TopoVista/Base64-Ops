@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -25,7 +26,9 @@ def _git(repo: Path, *args: str, max_bytes: int = MAX_BYTES) -> bytes:
     """Only caller-constructed literal Git read commands, without stdout normalization."""
     try:
         result = subprocess.run(
-            ["git", *args], cwd=repo, capture_output=True, check=False, timeout=10,
+            ["git", "--no-replace-objects", *args], cwd=repo, capture_output=True, check=False, timeout=10,
+            env={**os.environ, "GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1",
+                 "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"},
         )
     except (OSError, subprocess.TimeoutExpired):
         raise HTTPException(502, "Repository snapshot could not be read safely") from None
@@ -116,23 +119,33 @@ def _capture_blob(repo: Path, head_sha: str, branch: str, path: str, blob_sha: s
             "sha256": hashlib.sha256(content).hexdigest(), "content": text}
 
 
-async def _owned_workspace(user_id: str, slug_id: str) -> tuple[Path, str]:
+async def _owned_workspace(user_id: str, slug_id: str) -> tuple[Path, str, set[str]]:
     session = await get_db().sessions.find_one({"userId": user_id, "slugId": slug_id})
     if not session:
         raise HTTPException(404, "Session not found")
     owner, repository, canonical = normalize_github_repository_url(session["repoUrl"])
-    repo_path, _ = await WorkspaceService().ensure_workspace(user_id, slug_id, canonical, session.get("defaultBranch"))
-    return repo_path, f"{owner}/{repository}"
+    repo_path, _ = await WorkspaceService().read_existing_workspace(user_id, slug_id, canonical)
+    allowed_branches = {branch for branch in (session.get("defaultBranch"), session.get("branchName"))
+                        if isinstance(branch, str) and branch}
+    if not allowed_branches:
+        raise HTTPException(409, "Session checkout branch identity is unavailable")
+    return repo_path, f"{owner}/{repository}", allowed_branches
 
 
 async def list_workflow_snapshots(user_id: str, slug_id: str) -> dict:
-    repo_path, repository = await _owned_workspace(user_id, slug_id)
-    return {"repository": repository, **await asyncio.to_thread(_capture_inventory, repo_path)}
+    repo_path, repository, allowed_branches = await _owned_workspace(user_id, slug_id)
+    inventory = await asyncio.to_thread(_capture_inventory, repo_path)
+    if inventory["branch"] not in allowed_branches:
+        raise HTTPException(409, "Checkout branch is not part of this session. Reindex the intended branch first.")
+    return {"repository": repository, "sessionOwnerId": user_id, "slugId": slug_id, **inventory}
 
 
 async def read_workflow_snapshot(user_id: str, slug_id: str, sha: str, branch: str, path: str, blob: str) -> dict:
     # Invalid parameters are rejected before preparing read access.
     if not SHA.fullmatch(sha) or not SHA.fullmatch(blob) or not WORKFLOW.fullmatch(path):
         raise HTTPException(400, "Invalid workflow snapshot identity")
-    repo_path, repository = await _owned_workspace(user_id, slug_id)
-    return {"repository": repository, **await asyncio.to_thread(_capture_blob, repo_path, sha, branch, path, blob)}
+    repo_path, repository, allowed_branches = await _owned_workspace(user_id, slug_id)
+    if branch not in allowed_branches:
+        raise HTTPException(409, "Checkout branch is not part of this session. Reindex the intended branch first.")
+    snapshot = await asyncio.to_thread(_capture_blob, repo_path, sha, branch, path, blob)
+    return {"repository": repository, "sessionOwnerId": user_id, "slugId": slug_id, **snapshot}

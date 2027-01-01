@@ -27,6 +27,10 @@ def classify(stack, stderr):
     # Never expose raw stderr (even in GitHub workflow annotations).
     # Unknown, mixed, application, auth and certificate failures fail closed.
     text = stderr.decode("utf-8", errors="replace")
+    # Retry only when no explicit non-network fatal outcome is present.
+    # Error banners may carry HTTP/auth/cert/integrity failures without a second code line.
+    if re.search(r"\b(?:401|403|unauthorized|forbidden|auth(?:entication|orization)? failed|invalid credentials|certificate|SSL|TLS|integrity|EINTEGRITY|ERESOLVE|ELIFECYCLE|EACCES|EPERM|E401|E403|ENOSPC)\b", text, re.IGNORECASE):
+        return "unknown_failure"
     if stack == "node":
         codes = re.findall(r"^npm (?:ERR!|error) code ([^\s]+)\s*$", text, re.MULTILINE)
         if len(codes) == 1 and codes[0] in {"EAI_AGAIN", "ECONNRESET"}:

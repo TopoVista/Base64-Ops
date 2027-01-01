@@ -181,7 +181,8 @@ async def code_files(slug_id: str, user: dict = Depends(get_current_user)) -> di
 
 @router.get("/{slug_id}/code/workflow-snapshots")
 async def workflow_snapshots(slug_id: str, user: dict = Depends(get_current_user)) -> JSONResponse:
-    return JSONResponse(await list_workflow_snapshots(user["_id"], slug_id), headers={"Cache-Control": "no-store"})
+    result = await list_workflow_snapshots(user["_id"], slug_id)
+    return JSONResponse({**result, "accountId": user.get("clerkId")}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{slug_id}/code/workflow-snapshot")
@@ -194,7 +195,7 @@ async def workflow_snapshot(
     user: dict = Depends(get_current_user),
 ) -> JSONResponse:
     result = await read_workflow_snapshot(user["_id"], slug_id, sha, branch, path, blob)
-    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+    return JSONResponse({**result, "accountId": user.get("clerkId")}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/{slug_id}/code/commits")
