@@ -29,7 +29,15 @@ try{
    await button("Repository A").click();await load();await page.getByRole("status").waitFor();
    await page.evaluate("window.releaseWorkflowFixture('a')");await page.getByRole("button",{name:/test/}).waitFor();
    await page.getByRole("button",{name:/test/}).click();
-   await page.getByLabel("Additional prerequisite").selectOption("lint");await button("Preview prerequisite gate").click();
+   const prerequisite=page.getByLabel("Additional prerequisite");
+   await prerequisite.selectOption("lint");
+   const selectBounds=await prerequisite.boundingBox(),previewBounds=await button("Preview prerequisite gate").boundingBox();
+   assert.ok(selectBounds&&previewBounds&&selectBounds.width>=120,"prerequisite selector must remain readable");
+   assert.ok(selectBounds.x+selectBounds.width<=previewBounds.x+1||previewBounds.x+previewBounds.width<=selectBounds.x+1||
+     selectBounds.y+selectBounds.height<=previewBounds.y+1||previewBounds.y+previewBounds.height<=selectBounds.y+1,
+     "selector and preview action must not overlap");
+   assert.equal(await prerequisite.inputValue(),"lint");
+   await button("Preview prerequisite gate").click();
    await page.getByText("Candidate prerequisite: lint → test",{exact:true}).waitFor();
    assert.ok(await button("Download local review receipt").isDisabled());
    await page.getByRole("checkbox").check();assert.ok(await button("Download local review receipt").isEnabled());
