@@ -30,6 +30,8 @@ _EXPENSIVE_SESSION_SUFFIXES = frozenset(
         "/rag/reindex-lexical",
         "/ci/refresh",
         "/code/propose",
+        "/code/workflow-simulation",
+        "/code/workflow-node-proposal",
         "/pr",
     }
 )
