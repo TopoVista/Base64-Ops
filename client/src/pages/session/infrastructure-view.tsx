@@ -1,3 +1,4 @@
+import {DependencyCanvas} from "./dependency-canvas";
 import {useLayoutEffect, useState} from "react";
 import {loadInfrastructure} from "@/lib/api";
 import {assertWorkflowScope, type WorkflowScope} from "./workflow-snapshot-auth";
@@ -56,6 +57,23 @@ function checked(raw:unknown, scope:WorkflowScope, sessionId:string, inventory:P
   return r.files;
 }
 
+function ComposeGraph({file}:{file:Extract<FileRow,{status:"declared"}>}){
+ const [selected,setSelected]=useState(file.services[0].name);
+ const levels=new Map<string,number>();
+ const depth=(name:string):number=>{if(levels.has(name))return levels.get(name)!;const result=1+Math.max(0,...file.dependencies.filter(e=>e.consumer===name).map(e=>depth(e.prerequisite)));levels.set(name,result);return result;};
+ const layers=Array.from({length:Math.max(...file.services.map(s=>depth(s.name)))},(_,i)=>file.services.filter(s=>depth(s.name)===i+1).map(s=>s.name));
+ const active=file.services.find(s=>s.name===selected)??file.services[0];
+ const incoming=file.dependencies.filter(e=>e.consumer===active.name),outgoing=file.dependencies.filter(e=>e.prerequisite===active.name);
+ return <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(14rem,20rem)]">
+  <DependencyCanvas nodes={file.services.map(s=>({id:s.name,line:s.line,detail:s.dependsOn?"Declared prerequisites":"No explicit depends_on"}))} layers={layers} edges={file.dependencies.map(e=>({from:e.prerequisite,to:e.consumer}))} selected={active.name} onSelect={setSelected} label="Scrollable committed Compose canvas" nodeLabel="services"/>
+  <aside aria-label="Selected service details" className="min-w-0 rounded-md border border-border p-3">
+   <p className="text-xs text-muted-foreground">Selected service</p><h5 className="mt-1 break-all font-semibold">{active.name}</h5><p className="text-xs text-muted-foreground">Source line {active.line}</p>
+   <h6 className="mt-3 text-xs font-semibold">Prerequisites</h6>{incoming.length?incoming.map(e=><p className="mt-1 break-words text-sm" key={e.prerequisite}>Depends on <strong>{e.prerequisite}</strong> · line {e.line}<span className="block text-xs text-muted-foreground">{e.condition==="implicit"?"Implicit":e.condition}</span></p>):<p className="mt-1 text-xs text-muted-foreground">No explicit depends_on</p>}
+   <h6 className="mt-3 text-xs font-semibold">Direct dependents</h6>{outgoing.length?outgoing.map(e=><p key={e.consumer} className="mt-1 break-words text-xs">{e.consumer} · line {e.line}</p>):<p className="mt-1 text-xs text-muted-foreground">None declared</p>}
+  </aside>
+ </div>;
+}
+
 export function InfrastructureView({scope,sessionId,inventory,getToken,read=loadInfrastructure}:{
   scope:WorkflowScope; sessionId:string; inventory:Pick<Inventory,"repository"|"branch"|"headSha">; getToken:()=>Promise<string|null>; read?:typeof loadInfrastructure;
 }) {
@@ -83,14 +101,8 @@ export function InfrastructureView({scope,sessionId,inventory,getToken,read=load
       <article key={f.path} className="space-y-3 rounded-lg border border-border p-3">
         <h4 className="font-semibold">{f.path}</h4>
         {f.status==="unsupported"?<p>Unsupported declaration. No graph shown.</p>:<>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{f.services.map(s=>{
-            const edges=f.dependencies.filter(e=>e.consumer===s.name);
-            return <li key={s.name} className="rounded-md border border-border bg-muted/30 p-3">
-              <strong>{s.name}</strong> · line {s.line}
-              {!edges.length?<p className="mt-2 text-muted-foreground">No explicit depends_on</p>:edges.map(e=>
-                <p className="mt-2" key={e.prerequisite}>Depends on <strong>{e.prerequisite}</strong> · line {e.line}
-                  {e.condition!=="implicit"&&<span className="block text-xs">{e.condition}</span>}</p>)}
-            </li>})}</ul>
+          <ComposeGraph key={f.sha256} file={f}/>
+          {f.dependencies.length>0&&<ul aria-label="Declared dependency edges" className="divide-y divide-border border-y border-border">{f.dependencies.map(e=><li key={JSON.stringify([e.consumer,e.prerequisite])} className="py-2 text-xs break-words"><strong>{e.consumer}</strong> · Depends on <strong>{e.prerequisite}</strong> · line {e.line} · {e.condition}</li>)}</ul>}
           <details><summary className="cursor-pointer">File identity</summary>
             <p className="font-mono text-xs">Git blob {f.blobSha}</p><p className="font-mono text-xs">SHA-256 {f.sha256}</p>
           </details>

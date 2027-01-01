@@ -8,7 +8,7 @@ const ProductGuide = lazy(() => import("@/components/product-guide"));
 
 const AppLayout = () => {
   const {pathname}=useLocation();
-  const area=pathname==="/source-graph/compare"?"Compare workflow files":pathname==="/source-graph"?"Workflow source review":pathname==="/ci-review"?"CI recurrence review":pathname==="/guide"?"Workspace guide":pathname.startsWith("/incidents")?"Recovery desk":pathname.startsWith("/planner")?"Capacity planning":pathname.startsWith("/release-desk")?"Release reconciliation":pathname.startsWith("/session")?"Repository investigation":pathname.startsWith("/billing")?"Usage & billing":"Repository operation";
+  const area=pathname==="/source-graph/compare"?"Local file comparison":pathname==="/source-graph"?"Local workflow file":pathname==="/ci-review"?"CI history import":pathname==="/guide"?"Workspace guide":pathname.startsWith("/incidents")?"Recovery desk":pathname.startsWith("/planner")?"Capacity planning":pathname.startsWith("/release-desk")?"Release reconciliation":pathname.startsWith("/session")?"Repository investigation":pathname.startsWith("/billing")?"Usage & billing":"Repository operation";
   const utilityRoute=pathname==="/source-graph"||pathname==="/source-graph/compare"||pathname==="/ci-review"||pathname==="/guide";
   return (
     <SidebarProvider

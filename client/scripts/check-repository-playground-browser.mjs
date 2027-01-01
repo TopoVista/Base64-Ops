@@ -29,6 +29,13 @@ try{
    await button("Repository A").click();await load();await page.getByRole("status").waitFor();
    await page.evaluate("window.releaseWorkflowFixture('a')");await page.getByRole("button",{name:/test/}).waitFor();
    await page.getByRole("button",{name:/test/}).click();
+   const inspector=page.getByRole("complementary",{name:"Selected job details"});
+   assert.match(await inspector.innerText(),/test/);
+   assert.match(await inspector.innerText(),/build/);
+   await button("Zoom out").click();
+   assert.equal(await page.getByText("85%",{exact:true}).count(),1);
+   await button("Reset zoom").click();
+   assert.equal(await page.getByText("100%",{exact:true}).count(),1);
    const prerequisite=page.getByLabel("Additional prerequisite");
    await prerequisite.selectOption("lint");
    const selectBounds=await prerequisite.boundingBox(),previewBounds=await button("Preview prerequisite gate").boundingBox();

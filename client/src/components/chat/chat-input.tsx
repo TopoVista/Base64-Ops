@@ -210,14 +210,15 @@ const ChatInput = ({
                   : "Index supported repository files for lexical retrieval; no external embeddings during reindex."}
             >
               {isReindexing ? <Spinner className="size-4" /> : <Zap className="size-4" />}
-              Reindex RAG (lexical)
+              {isSessionReady ? "Reindex RAG (lexical)" : "Prepare repository (lexical)"}
             </Button>
             {canCheckIndex&&<Button type="button" variant="outline" onClick={onCheckIndex} disabled={isReindexing||!canStartIndex}>Check index status</Button>}
 
-            {branchName ? (
-              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-xs text-zinc-300">
-                <GitBranch className="size-3.5" />
-                {branchName}
+            {repo ? (
+              <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground">
+                <GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="break-all">{branchName ? `Recorded branch: ${branchName}` : repoOptions.find(option => option.value === repo.value)?.defaultBranch ? `Listed default branch: ${repoOptions.find(option => option.value === repo.value)?.defaultBranch}` : `Default branch unverified (request uses ${repo.defaultBranch})`}</span>
+                <span>Remote freshness not verified.</span>
               </span>
             ) : null}
           </div>

@@ -1,5 +1,5 @@
 import {Link,useLocation,useOutletContext} from "react-router-dom";
-import {Workflow} from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 import {postAuthRedirectQuery} from "@/lib/auth-redirect";
 import "./public-navigation.css";
 
@@ -26,8 +26,8 @@ export function PublicNavigation(){
     <div className="bp-nav-inner">
       <Link className="bp-brand" to="/" aria-label="Base64 Ops home"
         aria-current={location.pathname==="/"&&!location.hash?"page":undefined}>
-        <span className="bp-brand-mark"><Workflow size={20} aria-hidden="true"/></span>
-        <span>base64<span className="bp-brand-ops">/ops</span></span>
+        <span className="bp-brand-mark"><BrandMark className="size-5"/></span>
+        <span>Base64 Ops</span>
       </Link>
       <nav className="bp-local" aria-label="Public workflow tools">
         {localLinks.map(link=><Link key={link.to} to={link.to} aria-current={current(link.to)}>{link.label}</Link>)}

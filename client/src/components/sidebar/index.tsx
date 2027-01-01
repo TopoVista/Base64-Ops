@@ -7,7 +7,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar'
 import { Button } from '../ui/button'
-import { Workflow, Activity, BookOpen, BotMessageSquare, Code2, FileCheck2, FileSearch, History, LogOut, Network } from 'lucide-react'
+import { BrandMark } from "@/components/brand-mark"
+import { Activity, BookOpen, BotMessageSquare, Code2, FileCheck2, FileSearch, History, LogOut, Network } from 'lucide-react'
 import { ModeToggle } from '../mode-toggle'
 import { useState } from 'react'
 import SessionSearchDialog from './session-search-dialog'
@@ -60,13 +61,12 @@ const AppSidebar = () => {
 
   return (
     <Sidebar collapsible='icon' className='app-sidebar-shell border-r border-sidebar-border'>
-      <SidebarHeader className="flight-sidebar-brand"><Link to="/new" className="flight-sidebar-logo" aria-label="Base64 Ops workspace"><span><Workflow size={20}/></span>{state==="expanded"&&<strong>base64<span>/ops</span></strong>}</Link></SidebarHeader>
+      <SidebarHeader className="flight-sidebar-brand"><Link to="/new" className="flight-sidebar-logo" aria-label="Base64 Ops workspace"><span><BrandMark className="size-5"/></span>{state==="expanded"&&<strong>Base64 Ops</strong>}</Link></SidebarHeader>
 
       <SidebarContent className='flex gap-0 px-0 pb-3'>
-        <NavItems onSearchClick={() => setSearchOpen(true)} />
         {state === "expanded" && selectedSlug ? (
           <div className="px-3 pb-3">
-            <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Workspace</p>
+            <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/70">Current repository</p>
             <nav className="space-y-1">
               {workspaceLinks.map(([label, Icon, section]) => {
                 const href = `/session/${selectedSlug}/${section}`
@@ -76,7 +76,9 @@ const AppSidebar = () => {
             </nav>
           </div>
         ) : null}
+        <NavItems primary onSearchClick={() => setSearchOpen(true)} />
         {state === "expanded" && <ChatSessions />}
+        <NavItems primary={false} onSearchClick={() => setSearchOpen(true)} />
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border p-2">

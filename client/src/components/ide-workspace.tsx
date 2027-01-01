@@ -374,7 +374,7 @@ function ExplorerPanel({ repoName, files, selected, onSelect }: {
     [files, search],
   );
   return (
-    <aside className="flex h-full min-h-0 w-[260px] shrink-0 flex-col border-r"
+    <aside className="flex h-full min-h-0 min-w-0 flex-1 flex-col border-r xl:w-[260px] xl:flex-none"
       style={{ borderColor: "var(--ide-border)", background: "var(--ide-bg)" }}>
       <div className="shrink-0 border-b px-3 py-2.5" style={{ borderColor: "var(--ide-border)" }}>
         <p className="text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--ide-fg-dim)" }}>Explorer</p>
@@ -384,10 +384,10 @@ function ExplorerPanel({ repoName, files, selected, onSelect }: {
         <div className="flex items-center gap-1.5 rounded border px-2 py-1"
           style={{ borderColor: "var(--ide-border2)", background: "var(--ide-bg3)" }}>
           <Search className="size-3 shrink-0" style={{ color: "var(--ide-fg-dim)" }} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter files…"
-            className="flex-1 bg-transparent font-mono text-[11px] outline-none"
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter files…" aria-label="Filter repository files"
+            className="min-w-0 flex-1 bg-transparent font-mono text-[11px] outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
             style={{ color: "var(--ide-fg)" }} />
-          {search && <button type="button" onClick={() => setSearch("")} style={{ color: "var(--ide-fg-dim)" }}><X className="size-3" /></button>}
+          {search && <button type="button" aria-label="Clear file filter" onClick={() => setSearch("")} style={{ color: "var(--ide-fg-dim)" }}><X className="size-3" /></button>}
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto py-1">
@@ -422,22 +422,22 @@ function ActivityBar({ explorerOpen, commitsOpen, bottomPanel, onToggleExplorer,
   return (
     <div className="flex w-10 shrink-0 flex-col border-r" style={{ borderColor: "var(--ide-border)", background: "var(--ide-act-bg)" }}>
       <div className="flex flex-1 flex-col items-center gap-1 py-2">
-        <button type="button" title="Explorer (E)" onClick={onToggleExplorer}
+        <button type="button" title="Explorer (E)" aria-label="Toggle repository files" aria-pressed={explorerOpen} onClick={onToggleExplorer}
           className="flex size-10 items-center justify-center transition-colors"
           style={btn(explorerOpen)}>
           <Code2 className="size-[18px]" />
         </button>
-        <button type="button" title="Source Control (G)" onClick={() => onToggleBottom("source-control")}
+        <button type="button" title="Source Control (G)" aria-label="Toggle source control" aria-pressed={bottomPanel === "source-control"} onClick={() => onToggleBottom("source-control")}
           className="flex size-10 items-center justify-center transition-colors"
           style={btn(bottomPanel === "source-control")}>
           <GitBranch className="size-[18px]" />
         </button>
-        <button type="button" title="Commits & CI" onClick={onToggleCommits}
+        <button type="button" title="Commits & CI" aria-label="Toggle commits and CI" aria-pressed={commitsOpen} onClick={onToggleCommits}
           className="flex size-10 items-center justify-center transition-colors"
           style={btn(commitsOpen)}>
           <GitCommitHorizontal className="size-[18px]" />
         </button>
-        <button type="button" title="Terminal (Ctrl+`)" onClick={() => onToggleBottom("terminal")}
+        <button type="button" title="Terminal (Ctrl+`)" aria-label="Toggle read-only terminal" aria-pressed={bottomPanel === "terminal"} onClick={() => onToggleBottom("terminal")}
           className="flex size-10 items-center justify-center transition-colors"
           style={btn(bottomPanel === "terminal")}>
           <Terminal className="size-[18px]" />
@@ -679,7 +679,7 @@ function CommitsRail({ commits, loading, deliveredSha, postPushCi }: {
   deliveredSha?: string | null; postPushCi?: CommitCI;
 }) {
   return (
-    <aside className="flex h-full min-h-0 w-[260px] shrink-0 flex-col border-l"
+    <aside className="flex h-full min-h-0 min-w-0 flex-1 flex-col border-l xl:w-[260px] xl:flex-none"
       style={{ borderColor: "var(--ide-border)", background: "var(--ide-bg)" }}>
       <div className="shrink-0 border-b px-3 py-2.5" style={{ borderColor: "var(--ide-border)" }}>
         <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.12em]" style={{ color: "var(--ide-fg-dim)" }}>
@@ -737,10 +737,10 @@ function StatusBar({ path, branch, repoName, ciStatus, sha, onFullscreen, fullsc
   onFullscreen: () => void; fullscreen: boolean;
 }) {
   return (
-    <div className="flex h-[22px] shrink-0 items-center bg-[#007acc] text-[11px] text-white">
+    <div className="flex h-[27px] min-w-0 shrink-0 items-center overflow-x-auto whitespace-nowrap bg-[#174fc5] text-[11px] text-white">
       <span className="flex h-full cursor-default items-center gap-1.5 border-r border-white/10 px-3 hover:bg-white/10">
         <GitBranch className="size-3" />
-        <span className="max-w-[160px] truncate font-mono">{branch ?? "main"}</span>
+        <span className="max-w-[160px] truncate font-mono">{branch ?? "Unknown branch"}</span>
       </span>
       {sha && <span className="flex h-full items-center border-r border-white/10 px-3 font-mono opacity-80">{sha.slice(0, 7)}</span>}
       {repoName && <span className="flex h-full max-w-[180px] items-center truncate border-r border-white/10 px-3 opacity-75">{repoName}</span>}
@@ -1197,8 +1197,15 @@ export function IDEWorkspace({
   onRefreshCandidateVerification, candidateVerificationRefreshPending,
 }: IDEWorkspaceProps) {
   const [fullscreen, setFullscreen] = useState(false);
-  const [explorerOpen, setExplorerOpen] = useState(true);
-  const [commitsOpen, setCommitsOpen] = useState(true);
+  const [compact,setCompact]=useState(()=>window.matchMedia("(max-width: 1279px)").matches);
+  const [explorerOpen, setExplorerOpen] = useState(()=>!window.matchMedia("(max-width: 1279px)").matches);
+  const [commitsOpen, setCommitsOpen] = useState(()=>!window.matchMedia("(max-width: 1279px)").matches);
+  useEffect(()=>{
+    const media=window.matchMedia("(max-width: 1279px)");
+    const change=()=>{setCompact(media.matches);if(media.matches){setExplorerOpen(false);setCommitsOpen(false);}};
+    media.addEventListener("change",change);
+    return ()=>media.removeEventListener("change",change);
+  },[]);
   const [bottomPanel, setBottomPanel] = useState<BottomPanel>(null);
   const [stagedForCommit, setStagedForCommit] = useState(false);
   const [stagedDrafts, setStagedDrafts] = useState<Record<string, string>>({});
@@ -1335,7 +1342,7 @@ export function IDEWorkspace({
   const deliveredSha = data.commandCenter?.deliveryResult?.commit_sha;
   const postPushCi = deliveredSha ? commits.find((c) => c.sha === deliveredSha)?.ci : undefined;
   const session = data.session;
-  const branch = session.branchName ?? session.defaultBranch ?? "main";
+  const branch = session.branchName ?? session.defaultBranch ?? "Unknown branch";
   const headSha = data.commandCenter?.repository?.commit_sha;
   const latestCiConclusion = commits[0]?.ci?.conclusion;
   const target = file?.path===selectedPath?snapshotTarget(session.repoUrl,file):null;
@@ -1345,7 +1352,7 @@ export function IDEWorkspace({
   const outerCls = cn(
     // ide-workspace + data-ide-theme picks up --ide-* CSS tokens defined in index.css.
     // No hardcoded "dark" class — the IDE now follows the page theme.
-    "ide-workspace flex flex-col font-sans overflow-hidden select-none",
+    "ide-workspace min-w-0 flex flex-col font-sans overflow-hidden",
     fullscreen ? "fixed inset-0 z-[200]" : "relative h-[calc(100dvh-7rem)] rounded-xl shadow-[0_8px_48px_rgba(0,0,0,0.3)]",
     "border",
   );
@@ -1356,15 +1363,15 @@ export function IDEWorkspace({
   return (
     <div ref={containerRef} className={outerCls} data-ide-theme={ideTheme} style={outerStyle}>
       {/* Title bar */}
-      <div className="flex h-8 shrink-0 items-center gap-3 border-b px-4 text-[11px]"
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1 text-xs sm:px-4"
         style={{ borderColor: "var(--ide-border)", background: "var(--ide-bg2)", color: "var(--ide-fg2)" }}>
-        <span className="truncate font-medium" style={{ color: "var(--ide-fg)" }}>{session.repoName ?? "Repository"} — Base64 Code</span>
+        <span className="min-w-0 flex-1 truncate font-medium" style={{ color: "var(--ide-fg)" }}>{session.repoName ?? "Repository"} — Base64 Code</span>
         {!ci && !deliveryPlan && (
           <button
             type="button"
             onClick={onStartCiRepair}
             disabled={ciRefreshPending}
-            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1 text-[10px] font-semibold text-white transition-opacity disabled:opacity-55"
+            className="ml-auto inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded px-2 py-1 text-xs font-semibold text-white transition-opacity disabled:opacity-55"
             style={{ background: "var(--ide-accent)" }}
             title="Inspect the latest failed GitHub Actions run and build a reviewable, evidence-bound repair"
           >
@@ -1387,18 +1394,18 @@ export function IDEWorkspace({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <ActivityBar
           explorerOpen={explorerOpen} commitsOpen={commitsOpen} bottomPanel={bottomPanel}
-          onToggleExplorer={() => setExplorerOpen((v) => !v)}
-          onToggleCommits={() => setCommitsOpen((v) => !v)}
-          onToggleBottom={toggleBottom}
+          onToggleExplorer={() => {setExplorerOpen(v=>!v);if(compact)setCommitsOpen(false);}}
+          onToggleCommits={() => {setCommitsOpen(v=>!v);if(compact)setExplorerOpen(false);}}
+          onToggleBottom={panel=>{toggleBottom(panel);if(compact){setExplorerOpen(false);setCommitsOpen(false);}}}
         />
 
         {explorerOpen && files.length > 0 && (
           <ExplorerPanel repoName={session.repoName ?? undefined} files={files} selected={selectedPath}
-            onSelect={(p) => { onSelectPath(p); setOpenTabs((prev) => prev.includes(p) ? prev : [...prev, p]); }} />
+            onSelect={(p) => { if(compact)setExplorerOpen(false); onSelectPath(p); setOpenTabs((prev) => prev.includes(p) ? prev : [...prev, p]); }} />
         )}
 
         {/* Editor + optional bottom panel */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className={cn("flex min-w-0 flex-1 flex-col overflow-hidden",compact&&(explorerOpen&&files.length>0||commitsOpen)&&"hidden")}>
           {ci && (
             <CIBanner ci={ci} relevantPaths={ci.relevant_paths ?? []} selectedPath={selectedPath}
               onJumpToFile={(p) => {
