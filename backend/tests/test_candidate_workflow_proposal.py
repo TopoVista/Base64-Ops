@@ -308,3 +308,50 @@ def test_nested_workflow_not_discoverable(tmp_path):
                 }
             ],
         )
+
+
+def test_replacement_commit_cannot_substitute_pinned_tree(tmp_path):
+    root = tmp_path / "repo"
+    sha, digest = fixture(root)
+    original = compile_source(root, sha, digest)
+    (root / SOURCE).write_text((root / SOURCE).read_text().replace("node-version: 22", "node-version: 20"))
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "replacement")
+    replacement = git(root, "rev-parse", "HEAD")
+    git(root, "reset", "--hard", sha)
+    git(root, "replace", sha, replacement)
+    # Ordinary git sees substituted bytes; guarded compiler sees original.
+    assert "node-version: 20" in git(root, "show", f"{sha}:{SOURCE}")
+    assert compile_source(root, sha, digest)["proposed_content_sha256"] == original["proposed_content_sha256"]
+
+
+def test_inherited_git_scope_ignored(tmp_path, monkeypatch):
+    root, other = tmp_path / "repo", tmp_path / "other"
+    sha, digest = fixture(root)
+    fixture(other, directory="elsewhere")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(other / ".git/objects"))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.bare")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+    assert compile_source(root, sha, digest)["base_sha"] == sha
+
+
+def test_missing_object_fails_closed_without_lazy_fetch(tmp_path):
+    root = tmp_path / "repo"
+    sha, digest = fixture(root)
+    oid = git(root, "rev-parse", f"{sha}:{SOURCE}")
+    loose = root / ".git/objects" / oid[:2] / oid[2:]
+    assert loose.is_file()
+    remote = tmp_path / "synthetic-remote"
+    git(root, "clone", "--no-hardlinks", "--bare", str(root), str(remote))
+    assert git(remote, "cat-file", "-t", oid) == "blob"
+    loose.unlink()
+    # A real local synthetic promisor has the missing blob; fetching must remain disabled.
+    git(root, "config", "remote.origin.url", str(remote))
+    git(root, "config", "remote.origin.promisor", "true")
+    git(root, "config", "remote.origin.partialclonefilter", "blob:none")
+    with pytest.raises(CandidateWorkflowUnavailable, match="immutable Git evidence"):
+        compile_source(root, sha, digest)
+    assert not loose.exists()

@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
 import re
 import subprocess
 from pathlib import Path, PurePosixPath
@@ -44,13 +45,27 @@ class UniqueLoader(yaml.BaseLoader):
 
 
 def _git(root: Path, *args: str) -> bytes:
-    # Fixed local Git plumbing, no shell, no fetch, no remote config reads.
+    # Fixed local Git plumbing, no shell or provider fetch. Drop inherited Git
+    # variables (GIT_DIR, GIT_WORK_TREE, object paths, config and namespaces)
+    # so callers cannot redirect the server-owned repository or its objects.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(
+        {
+            "GIT_ALLOW_PROTOCOL": "",
+            "GIT_NO_LAZY_FETCH": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+        }
+    )
     try:
         result = subprocess.run(
-            ["git", "-C", str(root), *args],
+            ["git", "--no-replace-objects", "-C", str(root), *args],
             capture_output=True,
             check=True,
             timeout=5,
+            env=env,
         )
     except (OSError, subprocess.SubprocessError):
         raise CandidateWorkflowUnavailable("Requested immutable Git evidence is unavailable.") from None
@@ -80,8 +95,9 @@ def _blob(root: Path, commit: str, path: str, max_bytes: int) -> tuple[bytes, di
     if not entry:
         raise CandidateWorkflowUnavailable("Required source file is not in the pinned revision.")
     _, oid = entry
+    raw_size = _git(root, "cat-file", "-s", oid)
     try:
-        size = int(_git(root, "cat-file", "-s", oid))
+        size = int(raw_size)
     except ValueError:
         raise CandidateWorkflowUnavailable("Source blob size is unavailable.") from None
     if size < 0 or size > max_bytes:
