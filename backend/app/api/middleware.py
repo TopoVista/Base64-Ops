@@ -31,6 +31,7 @@ _EXPENSIVE_SESSION_SUFFIXES = frozenset(
         "/ci/refresh",
         "/code/propose",
         "/code/workflow-simulation",
+        "/code/infrastructure",
         "/code/workflow-node-proposal",
         "/pr",
     }

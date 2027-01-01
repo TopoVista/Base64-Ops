@@ -792,3 +792,6 @@ export const streamDiagnostic = async (
     if (done) break;
   }
 };
+
+export const loadInfrastructure = (scope:WorkflowScope,getToken:()=>Promise<string|null>,body:unknown,signal:AbortSignal) =>
+  requestWorkflowReview(BASE_API_URL,scope,getToken,"infrastructure",body,signal);
