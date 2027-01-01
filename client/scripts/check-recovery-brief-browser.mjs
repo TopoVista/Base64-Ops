@@ -91,3 +91,6 @@ try {
   }finally{await context.close()}
  }
 }finally{await browser.close()}
+
+// Separate synthetic Release Desk pilot QA entry.
+await import("./check-release-desk-pilot-browser.mjs");

@@ -37,3 +37,6 @@ rejected(()=>attachProviderEvidence(latest.packet,latest.providerEvidence,adapt(
 rejected(()=>attachProviderEvidence(latest.packet,latest.providerEvidence,adapt({...v,meta:{githubCommitSha:'e'.repeat(40)}},'vercel','2026-12-26T14:18:00Z')),/Older capture/);
 eq(parseReleasePacket(JSON.stringify(held.packet)),held.packet);
 console.log(checks+' independently expected checks passed');
+
+// Explicit pilot regression; v1 checks above remain unchanged.
+await import('./check-release-desk-v2.mjs');
