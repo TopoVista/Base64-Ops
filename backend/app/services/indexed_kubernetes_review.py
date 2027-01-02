@@ -125,10 +125,14 @@ def _project(context):
     return {"selectedFiles": files, "declaredMatchesInSelection": matches}
 
 
-async def project_indexed_kubernetes(*, user_id: str, slug_id: str) -> dict:
+async def project_indexed_kubernetes(*, user_id: str, slug_id: str,
+                                     expected: tuple[str, str, str, str] | None = None) -> dict:
     """Server-only helper; user_id must come from authenticated context."""
     try:
         initial = await _admit(user_id, slug_id)
+        if expected is not None:
+            session_id = initial.session[admission._SESSION_FIELDS.index("_id")]
+            require(expected == (session_id, initial.repo, initial.sha, initial.branch))
         result = await asyncio.to_thread(_project, initial)
         current = await _admit(user_id, slug_id)
         require(current == initial)
