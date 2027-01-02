@@ -242,6 +242,7 @@ def test_exact_request_identity_valid(setup):
 def test_kubernetes_route_no_source_echo_and_explicit_pin(setup):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from app.api import deps
     from app.api.routes.workflow_review import router
     db, repo, sha = enroll(setup, pair())
