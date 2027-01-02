@@ -32,6 +32,7 @@ _EXPENSIVE_SESSION_SUFFIXES = frozenset(
         "/code/propose",
         "/code/workflow-simulation",
         "/code/infrastructure",
+        "/code/kubernetes-infrastructure",
         "/code/workflow-node-proposal",
         "/pr",
     }

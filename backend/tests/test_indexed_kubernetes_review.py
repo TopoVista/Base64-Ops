@@ -215,3 +215,52 @@ def test_session_rebound_during_post_projection_recheck(setup, monkeypatch, stag
     refusal()
     assert reads == 4
     refusal()
+
+
+@pytest.mark.parametrize("field", range(4))
+def test_exact_request_identity_refusal(setup, monkeypatch, field):
+    db, _, sha = enroll(setup, pair())
+    expected = [db.sessions.rows[0]["_id"], "example/repo", sha, git(setup[2], "rev-parse", "--abbrev-ref", "HEAD")]
+    expected[field] = "mismatch"
+    def forbidden(_):
+        pytest.fail("projection must not run for mismatched request")
+    monkeypatch.setattr(kube, "_project", forbidden)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(kube.project_indexed_kubernetes(user_id=OWNER, slug_id=SLUG, expected=tuple(expected)))
+    assert caught.value.status_code == 409
+
+
+def test_exact_request_identity_valid(setup):
+    db, _, sha = enroll(setup, pair())
+    # Derive branch from the same committed workspace, not user input.
+    branch = git(setup[2], "rev-parse", "--abbrev-ref", "HEAD")
+    result = asyncio.run(kube.project_indexed_kubernetes(user_id=OWNER, slug_id=SLUG,
+        expected=(db.sessions.rows[0]["_id"], "example/repo", sha, branch)))
+    assert result["commit"] == sha
+
+
+def test_kubernetes_route_no_source_echo_and_explicit_pin(setup):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api import deps
+    from app.api.routes.workflow_review import router
+    db, repo, sha = enroll(setup, pair())
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[deps.get_current_user] = lambda: {"_id": OWNER, "clerkId": "fixture-account"}
+    request = {"sessionId": db.sessions.rows[0]["_id"], "repository": "example/repo", "sha": sha,
+               "branch": git(repo, "rev-parse", "--abbrev-ref", "HEAD")}
+    with TestClient(app) as client:
+        url = f"/{SLUG}/code/kubernetes-infrastructure"
+        ok = client.post(url, json=request)
+        assert ok.status_code == 200 and ok.headers["cache-control"] == "no-store"
+        data = ok.json()
+        assert data["accountId"] == "fixture-account" and data["sessionOwnerId"] == OWNER
+        assert data["sessionId"] == request["sessionId"] and data["slugId"] == SLUG
+        assert data["commit"] == sha and "synthetic-secret-canary" not in ok.text
+        for bad in ({**request,"sha":"0"*40}, {**request,"sessionId":"foreign-session"}):
+            response = client.post(url, json=bad)
+            assert response.status_code == 409 and response.headers["cache-control"] == "no-store"
+        response = client.post(url, json={**request,"source":"synthetic-echo-canary"})
+        assert response.status_code == 422 and "synthetic-echo-canary" not in response.text
+        assert client.post(url, json={"sessionId":request["sessionId"],"repository":"example/repo"}).status_code == 422

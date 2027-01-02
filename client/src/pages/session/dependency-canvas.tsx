@@ -3,9 +3,9 @@ import {Minus,Plus,Maximize2} from "lucide-react";
 
 export type CanvasNode={id:string;line:number;detail:string};
 export type CanvasEdge={from:string;to:string};
-type Props={nodes:CanvasNode[];layers:string[][];edges:CanvasEdge[];selected:string;onSelect:(id:string)=>void;label:string;nodeLabel:string};
+type Props={nodes:CanvasNode[];layers:string[][];edges:CanvasEdge[];selected:string;onSelect:(id:string)=>void;label:string;nodeLabel:string;layerLabels?:string[];help?:string};
 
-export function DependencyCanvas({nodes,layers,edges,selected,onSelect,label,nodeLabel}:Props){
+export function DependencyCanvas({nodes,layers,edges,selected,onSelect,label,nodeLabel,layerLabels,help}:Props){
  const marker=useId().replace(/:/g,""),[zoom,setZoom]=useState(1);
  const nodeWidth=176,nodeHeight=74,dx=224,dy=104,x0=24,y0=46;
  const width=Math.max(1,layers.length)*dx+12,height=Math.max(1,...layers.map(x=>x.length))*dy+56;
@@ -24,7 +24,7 @@ export function DependencyCanvas({nodes,layers,edges,selected,onSelect,label,nod
   <div tabIndex={0} aria-label={label} className="max-h-[32rem] min-h-44 overflow-auto focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-sky-300" style={{backgroundImage:"radial-gradient(#26384f 1px, transparent 1px)",backgroundSize:"18px 18px"}}>
    <div className="relative" style={{width:Math.ceil(width*zoom),height:Math.ceil(height*zoom)}}>
     <div className="absolute origin-top-left" style={{width,height,transform:`scale(${zoom})`}}>
-     {layers.map((_,i)=><span key={i} className="absolute top-4 text-xs font-medium text-slate-400" style={{left:x0+i*dx}}>Stage {i+1}</span>)}
+     {layers.map((_,i)=><span key={i} className="absolute top-4 text-xs font-medium text-slate-400" style={{left:x0+i*dx}}>{layerLabels?.[i]??`Stage ${i+1}`}</span>)}
      <svg aria-hidden="true" className="pointer-events-none absolute inset-0" width={width} height={height}>
       <defs><marker id={marker} orient="auto" markerWidth="7" markerHeight="7" refX="5" refY="3"><path d="M0 0L6 3L0 6Z" fill="#91b4e2"/></marker></defs>
       {edges.map(({from,to})=>{const a=pos.get(from)!,b=pos.get(to)!;const highlight=selected===from||selected===to;return <path key={JSON.stringify([from,to])} d={`M ${a.x+nodeWidth} ${a.y+nodeHeight/2} C ${a.x+dx-12} ${a.y+nodeHeight/2}, ${b.x-18} ${b.y+nodeHeight/2}, ${b.x-4} ${b.y+nodeHeight/2}`} fill="none" stroke={highlight?"#9cc8ff":"#607998"} strokeWidth={highlight?2.5:1.5} markerEnd={`url(#${marker})`}/>})}
@@ -34,6 +34,6 @@ export function DependencyCanvas({nodes,layers,edges,selected,onSelect,label,nod
     </div>
    </div>
   </div>
-  <p className="border-t border-[#31445e] px-3 py-2 text-xs text-slate-300">Select a node to inspect incoming and outgoing dependencies. Scroll to explore larger graphs.</p>
+  <p className="border-t border-[#31445e] px-3 py-2 text-xs text-slate-300">{help??"Select a node to inspect incoming and outgoing dependencies. Scroll to explore larger graphs."}</p>
  </div>;
 }

@@ -1,3 +1,4 @@
+import {KubernetesView} from "./kubernetes-view";
 import {DependencyCanvas} from "./dependency-canvas";
 import {useLayoutEffect, useState} from "react";
 import {loadInfrastructure} from "@/lib/api";
@@ -108,5 +109,6 @@ export function InfrastructureView({scope,sessionId,inventory,getToken,read=load
           </details>
         </>}
       </article>)}
+    <KubernetesView key={JSON.stringify([scope.accountId,scope.sessionOwnerId,scope.slugId,sessionId,repository,headSha,branch])} scope={scope} sessionId={sessionId} inventory={inventory} getToken={getToken}/>
   </section>;
 }

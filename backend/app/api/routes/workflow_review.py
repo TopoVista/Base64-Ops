@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_current_user
 from app.services.compose_projection import infrastructure
+from app.services.indexed_kubernetes_review import project_indexed_kubernetes
 from app.services.pinned_workflow_simulation import Outcome, Scenario
 from app.services.session_workflow_review import preview_indexed_node_workflow, simulate_indexed_workflow
 
@@ -92,3 +93,28 @@ async def infrastructure_view(
         user["_id"], slug_id, payload.sessionId, payload.repository, payload.sha, payload.branch,
     )
     return JSONResponse({**result, "accountId": user.get("clerkId")}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/{slug_id}/code/kubernetes-infrastructure")
+async def kubernetes_infrastructure(
+    slug_id: str, request: Request, user: dict = Depends(get_current_user),
+) -> JSONResponse:
+    try:
+        payload = InfrastructureRequest.model_validate_json(await request.body())
+        if payload.sha is None or payload.branch is None:
+            raise ValueError()
+    except ValueError:
+        return JSONResponse({"detail": "Invalid Kubernetes request"}, status_code=422,
+                            headers={"Cache-Control": "no-store"})
+    try:
+        result = await project_indexed_kubernetes(
+            user_id=user["_id"], slug_id=slug_id,
+            expected=(payload.sessionId, payload.repository, payload.sha, payload.branch),
+        )
+    except Exception:
+        # Do not reveal source, database details, or foreign session existence.
+        return JSONResponse({"detail": "Kubernetes declaration unavailable"}, status_code=409,
+                            headers={"Cache-Control": "no-store"})
+    return JSONResponse({**result, "accountId": user.get("clerkId"), "sessionOwnerId": user["_id"],
+                         "slugId": slug_id, "sessionId": payload.sessionId},
+                        headers={"Cache-Control": "no-store"})
